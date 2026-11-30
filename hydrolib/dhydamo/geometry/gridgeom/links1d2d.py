@@ -10,6 +10,12 @@ from hydrolib.dhydamo.geometry.gridgeom import geometry
 logger = logging.getLogger(__name__)
 
 class Links1d2d:
+    """1D2D links for a gridgeom mesh (deprecated).
+
+    .. deprecated::
+        Use the ``links1d2d_*`` functions in ``hydrolib.dhydamo.geometry.mesh`` instead.
+    """
+
     def __init__(self, network, mesh2d, hydamo):
 
         self.mesh1d  = {}

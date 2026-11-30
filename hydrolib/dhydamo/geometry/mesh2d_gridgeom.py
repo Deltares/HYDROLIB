@@ -21,6 +21,11 @@ logger = logging.getLogger(__name__)
 
 
 class Mesh2D_GG:
+    """2D mesh built with the gridgeom DLL (deprecated).
+
+    .. deprecated::
+        Use the meshkernel functions in ``hydrolib.dhydamo.geometry.mesh`` instead.
+    """
 
     def __init__(self, dll_path=None):
         self.fill_value_z = -999.0
@@ -410,6 +415,11 @@ class Mesh2D_GG:
         self.meshgeom.set_values('facey', centroids[1])
                                
 class Rectangular(Mesh2D_GG):
+    """Rectangular 2D mesh built with the gridgeom DLL (deprecated).
+
+    .. deprecated::
+        Use ``hydrolib.dhydamo.geometry.mesh.mesh2d_add_rectilinear`` instead.
+    """
 
     def __init__(self, dll_path=None):
         Mesh2D_GG.__init__(self,dll_path=dll_path)
