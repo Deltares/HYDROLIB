@@ -378,3 +378,22 @@ def test_build_cascade_plan_rejects_a_table_hydamo_does_not_have(
     # then drop the source rows and leave their related rows behind.
     with pytest.raises(ValueError, match=f"'{source_table}'"):
         build_cascade_plan(_structure_hydamo(), source_table, pd.Index(["w1"]))
+
+
+def test_missing_key_message_names_the_layer_of_the_loaded_damo_version() -> None:
+    # management devices come from Regelmiddel in DAMO 2.2 and from Afsluitmiddel in 2.5
+    hydamo = _structure_hydamo()
+    hydamo.source_damo_version = "2.5"
+    hydamo.management_device = hydamo.management_device.drop(
+        columns="kunstwerkopeningid"
+    )
+
+    with pytest.raises(RelationKeyError) as err:
+        follow_relation(
+            hydamo,
+            DamoRelations.MANAGEMENT_DEVICE_OPENING,
+            "opening",
+            hydamo.opening,
+        )
+
+    assert "management_device (DAMO 2.5 layer 'Afsluitmiddel')" in str(err.value)

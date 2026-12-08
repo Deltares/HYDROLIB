@@ -34,10 +34,43 @@ class RelationKeyError(KeyError):
         return str(self.args[0]) if self.args else ""
 
 
-def _table_label(table: str) -> str:
-    """Return a table name with its source, e.g. ``"profile (DAMO layer 'ProfielPunt')"``."""
-    if table in TABLES:
-        return f"{table} (DAMO layer '{TABLES[table].layer}')"
+def damo_layer(table: str, hydamo_version: str | None) -> str | None:
+    """Return the DAMO layer of a HyDAMO table, under its name in *hydamo_version*.
+
+    Without a (supported) version, the DAMO 2.2 name of the data model. None for a table
+    that doesn't come from DAMO.
+
+    Parameters
+    ----------
+    table : str
+        HyDAMO attribute, e.g. ``"management_device"``.
+    hydamo_version : str or None
+        DAMO version the data was loaded from (``HyDAMO.source_damo_version``).
+
+    Returns
+    -------
+    str or None
+        The layer, e.g. ``"Afsluitmiddel"`` for the management devices in DAMO 2.5.
+    """
+    if table not in TABLES:
+        return None
+    if hydamo_version is not None:
+        # imported here: the version steps package imports modules that import this one
+        from hydrolib.dhydamo.io.damo_versions.steps import source_layers
+
+        try:
+            return source_layers(hydamo_version)[table].layer
+        except ValueError:
+            pass
+    return TABLES[table].layer
+
+
+def _table_label(table: str, hydamo_version: str | None) -> str:
+    """Return a table name with its source, e.g. ``"profile (DAMO 2.2 layer 'ProfielPunt')"``."""
+    layer = damo_layer(table, hydamo_version)
+    if layer is not None:
+        version = f" {hydamo_version}" if hydamo_version else ""
+        return f"{table} (DAMO{version} layer '{layer}')"
     if table in OWN_TABLES:
         return f"{table} (HYDROLIB table, not from DAMO)"
     return table
@@ -50,15 +83,18 @@ def _missing_key_message(
     missing_in: str,
     column: str,
     columns: pd.Index,
+    hydamo_version: str | None,
 ) -> str:
     """Explain which column of a relation is missing, and how the relation couples the tables."""
     present = [str(c) for c in columns if c != "geometry"]
     shown = ", ".join(present[:20]) + (", ..." if len(present) > 20 else "")
+    child = _table_label(relation.child_table, hydamo_version)
+    parent = _table_label(relation.parent_table, hydamo_version)
     return (
         f"Cannot follow relation '{relation.name}' from '{from_table}' to '{target_table}': "
         f"column '{column}' is missing in table '{missing_in}'.\n"
-        f"The relation couples {_table_label(relation.child_table)}, column '{relation.foreign_key}', "
-        f"to {_table_label(relation.parent_table)}, column '{relation.parent_key}': "
+        f"The relation couples {child}, column '{relation.foreign_key}', "
+        f"to {parent}, column '{relation.parent_key}': "
         f"each row of '{relation.child_table}' refers to a row of '{relation.parent_table}' "
         f"through {relation.child_table}.{relation.foreign_key} = {relation.parent_table}.{relation.parent_key}.\n"
         f"Columns of '{missing_in}': {shown or '(none)'}.\n"
@@ -140,7 +176,13 @@ def follow_relation(
         if key not in frame.columns:
             raise RelationKeyError(
                 _missing_key_message(
-                    relation, from_table, target_table, table, key, frame.columns
+                    relation,
+                    from_table,
+                    target_table,
+                    table,
+                    key,
+                    frame.columns,
+                    getattr(hydamo, "source_damo_version", None),
                 )
             )
 

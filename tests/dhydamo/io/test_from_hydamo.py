@@ -1496,3 +1496,52 @@ def test_open_trapezium_profile(
         )
         != valid
     )
+
+
+@pytest.mark.parametrize(
+    ("roughness", "problem"),
+    [
+        ("empty", "is empty"),  # e.g. the layer RuwheidProfiel was not found
+        ("renamed", "has no column 'profielpuntid'"),
+    ],
+)
+def test_profiles_explain_missing_roughness(roughness: str, problem: str) -> None:
+    hydamo, _ = _hydamo_object_from_gpkg()
+    if roughness == "empty":
+        hydamo.profile_roughness = HyDAMO().profile_roughness
+    else:
+        # in place, so the table stays an ExtendedDataFrame
+        hydamo.profile_roughness.columns = [
+            "profielpunt" if c == "profielpuntid" else c
+            for c in hydamo.profile_roughness.columns
+        ]
+
+    with pytest.raises(ValueError, match=problem) as err:
+        hydamo.crosssections.convert.profiles(
+            crosssections=hydamo.profile,
+            crosssection_roughness=hydamo.profile_roughness,
+            profile_groups=hydamo.profile_group,
+            profile_lines=hydamo.profile_line,
+            branches=hydamo.branches,
+            roughness_variant=RoughnessVariant.HIGH,
+        )
+
+    assert "DAMO 2.2 layer 'RuwheidProfiel'" in str(err.value)
+
+
+def test_pumps_explain_missing_control() -> None:
+    # without the Sturing layer, management is empty: pumps get no start and stop levels
+    hydamo = _pump_hydamo((1,))
+    hydamo.management = HyDAMO().management
+
+    with pytest.raises(ValueError, match="No control") as err:
+        hydamo.structures.convert.pumps(
+            hydamo.pumpstations, pumps=hydamo.pumps, management=hydamo.management
+        )
+
+    message = str(err.value)
+    assert (
+        "the table 'management' (DAMO layer 'Sturing') is empty, without columns"
+        in message
+    )
+    assert "Sturing.pompid = Pomp.globalid" in message
