@@ -1001,3 +1001,36 @@ def test_load_from_gpkg_renames_the_order_column_before_grouping_points(
 
     line = hydamo.profile.geometry.iloc[0]
     assert list(line.coords) == [(0.0, 0.0, 1.0), (1.0, 0.0, 0.0)]
+
+
+@pytest.mark.parametrize(
+    ("layer_name", "warned"),
+    [
+        ("ruwheidsprofiel", True),  # misspelt RuwheidProfiel
+        ("RuwheidProfiel", False),  # the right name, read as usual
+        ("test_empty", False),  # an unrelated layer
+    ],
+    ids=["misspelt", "right-name", "unrelated"],
+)
+def test_load_from_gpkg_warns_for_a_misspelt_optional_layer(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, layer_name: str, warned: bool
+) -> None:
+    gpkg_path = tmp_path / "layers.gpkg"
+    _write_stuw(gpkg_path)
+    _write_layer(
+        gpkg_path,
+        layer_name,
+        gpd.GeoDataFrame(
+            {"profielpuntid": ["punt-guid"], "geometry": [Point(0, 0)]},
+            crs="EPSG:28992",
+        ),
+    )
+
+    with caplog.at_level("WARNING"):
+        HyDAMO().load_from_gpkg(gpkg_path, hydamo_version="2.2")
+
+    message = (
+        'HyDAMO layer "RuwheidProfiel" (DAMO 2.2) is not in the GeoPackage, so it is '
+        'not loaded, but the GeoPackage has "ruwheidsprofiel", which is not read.'
+    )
+    assert (message in caplog.text) is warned

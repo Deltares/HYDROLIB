@@ -21,6 +21,51 @@ if TYPE_CHECKING:
     from hydrolib.dhydamo.core.hydamo import HyDAMO
 
 
+class RelationKeyError(KeyError):
+    """A key column of a relation is missing.
+
+    The message names the relation, the two tables with their DAMO layers, how they are
+    coupled and which column is missing. It is a KeyError, so callers that catch a
+    KeyError keep working.
+    """
+
+    def __str__(self) -> str:
+        """Return the message as is (a KeyError would show its repr)."""
+        return str(self.args[0]) if self.args else ""
+
+
+def _table_label(table: str) -> str:
+    """Return a table name with its source, e.g. ``"profile (DAMO layer 'ProfielPunt')"``."""
+    if table in TABLES:
+        return f"{table} (DAMO layer '{TABLES[table].layer}')"
+    if table in OWN_TABLES:
+        return f"{table} (HYDROLIB table, not from DAMO)"
+    return table
+
+
+def _missing_key_message(
+    relation: Relation,
+    from_table: str,
+    target_table: str,
+    missing_in: str,
+    column: str,
+    columns: pd.Index,
+) -> str:
+    """Explain which column of a relation is missing, and how the relation couples the tables."""
+    present = [str(c) for c in columns if c != "geometry"]
+    shown = ", ".join(present[:20]) + (", ..." if len(present) > 20 else "")
+    return (
+        f"Cannot follow relation '{relation.name}' from '{from_table}' to '{target_table}': "
+        f"column '{column}' is missing in table '{missing_in}'.\n"
+        f"The relation couples {_table_label(relation.child_table)}, column '{relation.foreign_key}', "
+        f"to {_table_label(relation.parent_table)}, column '{relation.parent_key}': "
+        f"each row of '{relation.child_table}' refers to a row of '{relation.parent_table}' "
+        f"through {relation.child_table}.{relation.foreign_key} = {relation.parent_table}.{relation.parent_key}.\n"
+        f"Columns of '{missing_in}': {shown or '(none)'}.\n"
+        f"Check that the layer of '{missing_in}' was loaded with the column '{column}'."
+    )
+
+
 def follow_relation(
     hydamo: HyDAMO,
     relation: Relation,
@@ -65,15 +110,18 @@ def follow_relation(
     ------
     ValueError
         If ``from_table`` is not an endpoint of ``relation``.
-    KeyError
-        If the required source or target relation key is missing.
+    RelationKeyError
+        A KeyError, if the source or target relation key is missing. The message
+        names both tables, their DAMO layers and how the relation couples them.
+        An empty target table (e.g. a layer that was not loaded) is not an error:
+        nothing is related to it, so an empty selection is returned.
     """
     if from_table == relation.child_table:
         target_table = relation.parent_table
-        target_rows = relation.parents_of(rows, getattr(hydamo, target_table))
+        source_key, target_key = relation.foreign_key, relation.parent_key
     elif from_table == relation.parent_table:
         target_table = relation.child_table
-        target_rows = relation.children_of(rows, getattr(hydamo, target_table))
+        source_key, target_key = relation.parent_key, relation.foreign_key
     else:
         raise ValueError(
             f"Table {from_table!r} is not an endpoint of relation "
@@ -81,6 +129,25 @@ def follow_relation(
             f"{relation.parent_table!r}"
         )
 
+    target = getattr(hydamo, target_table)
+    if target.empty:
+        # nothing to relate to, also when the empty table lacks the key column
+        return target_table, target.iloc[:0]
+    for table, frame, key in (
+        (from_table, rows, source_key),
+        (target_table, target, target_key),
+    ):
+        if key not in frame.columns:
+            raise RelationKeyError(
+                _missing_key_message(
+                    relation, from_table, target_table, table, key, frame.columns
+                )
+            )
+
+    if from_table == relation.child_table:
+        target_rows = relation.parents_of(rows, target)
+    else:
+        target_rows = relation.children_of(rows, target)
     return target_table, target_rows
 
 
@@ -142,9 +209,15 @@ def build_cascade_plan(
         current_rows = current_source
 
         for relation in path:
-            current_table, current_rows = follow_relation(
-                hydamo, relation, current_table, current_rows
-            )
+            try:
+                current_table, current_rows = follow_relation(
+                    hydamo, relation, current_table, current_rows
+                )
+            except RelationKeyError as err:
+                raise RelationKeyError(
+                    f"{err}\nThis relation is part of the cascade from '{source_table}': "
+                    f"{_path_label(source_table, path)}."
+                ) from None
             if current_table in planned:
                 planned[current_table] = planned[current_table].union(
                     current_rows.index
@@ -153,3 +226,16 @@ def build_cascade_plan(
                 planned[current_table] = current_rows.index.copy()
 
     return planned
+
+
+def _path_label(source_table: str, path: tuple[Relation, ...]) -> str:
+    """Return a cascade path as the tables it passes, e.g. ``"profile -> profile_line -> profile_group"``."""
+    tables = [source_table]
+    for relation in path:
+        current = tables[-1]
+        tables.append(
+            relation.parent_table
+            if current == relation.child_table
+            else relation.child_table
+        )
+    return " -> ".join(tables)

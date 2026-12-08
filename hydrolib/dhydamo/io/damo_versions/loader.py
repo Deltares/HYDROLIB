@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -73,6 +74,7 @@ def load_layers(
         for layer_name in gpd.list_layers(gpkg_path).name.tolist()
     }
     errors: list[str] = []
+    expected_layers = {source.layer.lower() for source in sources.values()}
     for name, source in sources.items():
         table = TABLES[name]
         actual_layer = available_layers.get(source.layer.lower())
@@ -82,6 +84,9 @@ def load_layers(
                     'Skipping optional HyDAMO layer "%s" for DAMO %s.',
                     source.layer,
                     hydamo_version,
+                )
+                _warn_similar_layer(
+                    source.layer, available_layers, expected_layers, hydamo_version
                 )
                 continue
             errors.append(
@@ -230,3 +235,38 @@ def _derive_boundary_node(hydamo: HyDAMO) -> None:
     hydamo.catchments["boundary_node"] = hydamo.catchments[
         catchment_lateral.foreign_key
     ].map(mapping)
+
+
+def _warn_similar_layer(
+    layer: str,
+    available_layers: dict[str, str],
+    expected_layers: set[str],
+    hydamo_version: str,
+) -> None:
+    """Warn when a missing layer is probably in the file under a misspelt name.
+
+    Parameters
+    ----------
+    layer : str
+        The missing layer, under its name in this DAMO version.
+    available_layers : dict[str, str]
+        The layers of the GeoPackage, by lowercase name.
+    expected_layers : set[str]
+        The lowercase names of all layers HYDROLIB reads in this DAMO version; a layer
+        with one of these names is read under it and is no candidate.
+    hydamo_version : str
+        The DAMO version, for the message.
+    """
+    candidates = [name for name in available_layers if name not in expected_layers]
+    matches = difflib.get_close_matches(layer.lower(), candidates, n=3, cutoff=0.8)
+    if matches:
+        found = ", ".join(f'"{available_layers[m]}"' for m in matches)
+        logger.warning(
+            'HyDAMO layer "%s" (DAMO %s) is not in the GeoPackage, so it is not loaded, '
+            "but the GeoPackage has %s, which is not read. If that is the same layer, "
+            'rename it to "%s".',
+            layer,
+            hydamo_version,
+            found,
+            layer,
+        )
