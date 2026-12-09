@@ -308,47 +308,94 @@ def _warn_references_to_missing_layers(
     relations = [r for r in vars(DamoRelations).values() if isinstance(r, Relation)]
     for relation in relations:
         if relation.needed_by_parent and relation.child_table in missing_tables:
-            parent = getattr(hydamo, relation.parent_table, None)
-            if parent is not None and not parent.empty:
-                logger.warning(
-                    'HyDAMO layer "%s" (DAMO %s) is not in the GeoPackage, but layer "%s" '
-                    "(%d row(s)) needs it: %s (%s.%s = %s.%s). Converting them will fail "
-                    "or skip them.",
-                    sources[relation.child_table].layer,
-                    hydamo_version,
-                    sources[relation.parent_table].layer,
-                    len(parent),
-                    relation.needed_by_parent,
-                    relation.child_table,
-                    relation.foreign_key,
-                    relation.parent_table,
-                    relation.parent_key,
-                )
+            _warn_missing_needed_child(hydamo, relation, sources, hydamo_version)
         if relation.needed_by_child:
             _warn_empty_needed_references(hydamo, relation, sources, hydamo_version)
-        if relation.parent_table not in missing_tables:
-            continue
-        child = getattr(hydamo, relation.child_table, None)
-        if child is None or child.empty or relation.foreign_key not in child.columns:
-            continue
-        referring = int(child[relation.foreign_key].notna().sum())
-        if referring == 0:
-            continue
-        need = f": {relation.needed_by_child}" if relation.needed_by_child else ""
-        logger.log(
-            logging.WARNING if relation.needed_by_child else logging.INFO,
-            'HyDAMO layer "%s" (DAMO %s) is not in the GeoPackage, but %d row(s) of layer '
-            '"%s" refer to it through %s.%s = %s.%s%s. Those references point to nothing.',
-            sources[relation.parent_table].layer,
-            hydamo_version,
-            referring,
-            sources[relation.child_table].layer,
-            relation.child_table,
-            relation.foreign_key,
-            relation.parent_table,
-            relation.parent_key,
-            need,
-        )
+        if relation.parent_table in missing_tables:
+            _log_references_to_missing_parent(hydamo, relation, sources, hydamo_version)
+
+
+def _warn_missing_needed_child(
+    hydamo: HyDAMO,
+    relation: Relation,
+    sources: dict[str, SourceLayer],
+    hydamo_version: str,
+) -> None:
+    """Warn when the missing child layer of a relation is needed by loaded parent rows.
+
+    Parameters
+    ----------
+    hydamo : HyDAMO
+        The HyDAMO object with the loaded tables.
+    relation : Relation
+        A relation with `needed_by_parent`, whose child layer is not in the GeoPackage.
+    sources : dict[str, SourceLayer]
+        The layer of each table in this DAMO version.
+    hydamo_version : str
+        The DAMO version, for the message.
+    """
+    parent = getattr(hydamo, relation.parent_table, None)
+    if parent is None or parent.empty:
+        return
+    logger.warning(
+        'HyDAMO layer "%s" (DAMO %s) is not in the GeoPackage, but layer "%s" '
+        "(%d row(s)) needs it: %s (%s.%s = %s.%s). Converting them will fail "
+        "or skip them.",
+        sources[relation.child_table].layer,
+        hydamo_version,
+        sources[relation.parent_table].layer,
+        len(parent),
+        relation.needed_by_parent,
+        relation.child_table,
+        relation.foreign_key,
+        relation.parent_table,
+        relation.parent_key,
+    )
+
+
+def _log_references_to_missing_parent(
+    hydamo: HyDAMO,
+    relation: Relation,
+    sources: dict[str, SourceLayer],
+    hydamo_version: str,
+) -> None:
+    """Log loaded child rows that refer to the missing parent layer of a relation.
+
+    It is a warning when the child rows need their parent (`needed_by_child`), and
+    INFO otherwise.
+
+    Parameters
+    ----------
+    hydamo : HyDAMO
+        The HyDAMO object with the loaded tables.
+    relation : Relation
+        A relation whose parent layer is not in the GeoPackage.
+    sources : dict[str, SourceLayer]
+        The layer of each table in this DAMO version.
+    hydamo_version : str
+        The DAMO version, for the message.
+    """
+    child = getattr(hydamo, relation.child_table, None)
+    if child is None or child.empty or relation.foreign_key not in child.columns:
+        return
+    referring = int(child[relation.foreign_key].notna().sum())
+    if referring == 0:
+        return
+    need = f": {relation.needed_by_child}" if relation.needed_by_child else ""
+    logger.log(
+        logging.WARNING if relation.needed_by_child else logging.INFO,
+        'HyDAMO layer "%s" (DAMO %s) is not in the GeoPackage, but %d row(s) of layer '
+        '"%s" refer to it through %s.%s = %s.%s%s. Those references point to nothing.',
+        sources[relation.parent_table].layer,
+        hydamo_version,
+        referring,
+        sources[relation.child_table].layer,
+        relation.child_table,
+        relation.foreign_key,
+        relation.parent_table,
+        relation.parent_key,
+        need,
+    )
 
 
 def _warn_empty_needed_references(
