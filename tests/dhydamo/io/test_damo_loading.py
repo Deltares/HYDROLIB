@@ -1001,3 +1001,148 @@ def test_load_from_gpkg_renames_the_order_column_before_grouping_points(
 
     line = hydamo.profile.geometry.iloc[0]
     assert list(line.coords) == [(0.0, 0.0, 1.0), (1.0, 0.0, 0.0)]
+
+
+def _points(**columns: list[object]) -> gpd.GeoDataFrame:
+    """Make a layer of points at the origin, one per row of the given columns."""
+    n_rows = len(next(iter(columns.values())))
+    return gpd.GeoDataFrame(
+        {**columns, "geometry": [Point(0, 0)] * n_rows}, crs="EPSG:28992"
+    )
+
+
+def _write_catchments(gpkg_path: Path, with_laterals: bool) -> None:
+    """Write two catchments, of which only the first refers to a lateral."""
+    _write_layer(
+        gpkg_path,
+        "afvoergebiedaanvoergebied",
+        gpd.GeoDataFrame(
+            {
+                "code": ["A1", "A2"],
+                "globalid": ["afv-1", "afv-2"],
+                "lateraleknoopid": ["lat-1", None],
+                "geometry": [
+                    Polygon([(0, 0), (1, 0), (1, 1)]),
+                    Polygon([(2, 0), (3, 0), (3, 1)]),
+                ],
+            },
+            crs="EPSG:28992",
+        ),
+    )
+    if with_laterals:
+        _write_layer(
+            gpkg_path, "lateraleknoop", _points(code=["L1"], globalid=["lat-1"])
+        )
+
+
+@pytest.mark.parametrize(
+    ("layer_name", "warned"),
+    [
+        ("ruwheidsprofiel", True),  # misspelt RuwheidProfiel
+        ("RuwheidProfiel", False),  # the right name, read as usual
+        ("test_empty", False),  # an unrelated layer
+    ],
+    ids=["misspelt", "right-name", "unrelated"],
+)
+def test_load_from_gpkg_warns_for_a_misspelt_optional_layer(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, layer_name: str, warned: bool
+) -> None:
+    gpkg_path = tmp_path / "layers.gpkg"
+    _write_stuw(gpkg_path)
+    _write_layer(gpkg_path, layer_name, _points(profielpuntid=["punt-guid"]))
+
+    with caplog.at_level("WARNING"):
+        HyDAMO().load_from_gpkg(gpkg_path, hydamo_version="2.2")
+
+    message = (
+        'HyDAMO layer "RuwheidProfiel" (DAMO 2.2) is not in the GeoPackage, so it is '
+        'not loaded, but the GeoPackage has "ruwheidsprofiel", which is not read.'
+    )
+    assert (message in caplog.text) is warned
+
+
+@pytest.mark.parametrize("with_laterals", [False, True])
+def test_load_from_gpkg_warns_for_catchments_without_their_lateral(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, with_laterals: bool
+) -> None:
+    # catchments refer to their lateral; without the lateraleknoop layer, to nothing.
+    # An empty lateraleknoopid gives no RR boundary node, also with the laterals there.
+    gpkg_path = tmp_path / "catchments.gpkg"
+    _write_catchments(gpkg_path, with_laterals)
+
+    with caplog.at_level("WARNING"):
+        HyDAMO().load_from_gpkg(gpkg_path, hydamo_version="2.2")
+
+    missing_layer = (
+        'HyDAMO layer "lateraleknoop" (DAMO 2.2) is not in the GeoPackage, but 1 row(s) '
+        'of layer "afvoergebiedaanvoergebied" refer to it through '
+        "catchments.lateraleknoopid = laterals.globalid: catchments drain to their lateral"
+    )
+    assert (missing_layer in caplog.text) is not with_laterals
+    assert (
+        'HyDAMO layer "afvoergebiedaanvoergebied" (DAMO 2.2): 1 of 2 row(s) have no '
+        'lateraleknoopid, so they are not coupled to layer "lateraleknoop"'
+    ) in caplog.text
+    assert "First rows: A2." in caplog.text
+
+
+@pytest.mark.parametrize("with_sturing", [False, True])
+def test_load_from_gpkg_warns_for_a_missing_layer_that_is_needed(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, with_sturing: bool
+) -> None:
+    # pumps need their control (Sturing) for their start and stop levels
+    gpkg_path = tmp_path / "pumps.gpkg"
+    _write_layer(gpkg_path, "Gemaal", _points(code=["G1"], globalid=["gemaal-1"]))
+    _write_layer(
+        gpkg_path,
+        "Pomp",
+        _points(
+            code=["P1"],
+            globalid=["pomp-1"],
+            gemaalid=["gemaal-1"],
+            maximalecapaciteit=[1.0],
+        ),
+    )
+    if with_sturing:
+        _write_layer(
+            gpkg_path,
+            "Sturing",
+            _points(code=["S1"], globalid=["sturing-1"], pompid=["pomp-1"]),
+        )
+
+    with caplog.at_level("WARNING"):
+        HyDAMO().load_from_gpkg(gpkg_path, hydamo_version="2.2")
+
+    message = (
+        'HyDAMO layer "Sturing" (DAMO 2.2) is not in the GeoPackage, but layer "Pomp" '
+        "(1 row(s)) needs it: pumps get their start and stop levels from their control "
+        "(management.pompid = pumps.globalid)."
+    )
+    assert (message in caplog.text) is not with_sturing
+
+
+def test_load_from_gpkg_logs_other_references_to_a_missing_layer_as_info(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # openings of a weir layer that is not there are just not used: INFO, no warning
+    gpkg_path = tmp_path / "openings.gpkg"
+    _write_branch(gpkg_path)
+    _write_layer(
+        gpkg_path,
+        "Kunstwerkopening",
+        _points(
+            globalid=["opening-1"],
+            stuwid=["stuw-1"],
+            laagstedoorstroombreedte=[1.0],
+            laagstedoorstroomhoogte=[0.0],
+            afvoercoefficient=[1.0],
+        ),
+    )
+
+    with caplog.at_level("INFO"):
+        HyDAMO().load_from_gpkg(gpkg_path, hydamo_version="2.2")
+
+    records = [r for r in caplog.records if 'HyDAMO layer "Stuw"' in r.getMessage()]
+    assert records
+    assert all(r.levelname == "INFO" for r in records)
+    assert any("refer to it through opening.stuwid" in r.getMessage() for r in records)

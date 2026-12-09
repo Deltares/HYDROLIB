@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -9,7 +10,7 @@ from typing import TYPE_CHECKING
 import geopandas as gpd
 import pandas as pd
 
-from hydrolib.dhydamo.core.data_model import TABLES, DamoRelations, Table
+from hydrolib.dhydamo.core.data_model import TABLES, DamoRelations, Relation, Table
 from hydrolib.dhydamo.io.damo_versions.steps import SourceLayer
 
 if TYPE_CHECKING:
@@ -73,6 +74,8 @@ def load_layers(
         for layer_name in gpd.list_layers(gpkg_path).name.tolist()
     }
     errors: list[str] = []
+    expected_layers = {source.layer.lower() for source in sources.values()}
+    missing_tables: list[str] = []
     for name, source in sources.items():
         table = TABLES[name]
         actual_layer = available_layers.get(source.layer.lower())
@@ -83,6 +86,10 @@ def load_layers(
                     source.layer,
                     hydamo_version,
                 )
+                _warn_similar_layer(
+                    source.layer, available_layers, expected_layers, hydamo_version
+                )
+                missing_tables.append(name)
                 continue
             errors.append(
                 f'Missing required HyDAMO layer "{source.layer}" for DAMO {hydamo_version}.'
@@ -122,6 +129,7 @@ def load_layers(
             _drop_undeclared_columns(hydamo, name, table)
     if errors:
         raise ValueError("\n".join(errors))
+    _warn_references_to_missing_layers(hydamo, missing_tables, sources, hydamo_version)
 
     _rewrite_values(hydamo)
     # The derived columns of the tables (Table.derived_columns)
@@ -230,3 +238,205 @@ def _derive_boundary_node(hydamo: HyDAMO) -> None:
     hydamo.catchments["boundary_node"] = hydamo.catchments[
         catchment_lateral.foreign_key
     ].map(mapping)
+
+
+def _warn_similar_layer(
+    layer: str,
+    available_layers: dict[str, str],
+    expected_layers: set[str],
+    hydamo_version: str,
+) -> None:
+    """Warn when a missing layer is probably in the file under a misspelt name.
+
+    Parameters
+    ----------
+    layer : str
+        The missing layer, under its name in this DAMO version.
+    available_layers : dict[str, str]
+        The layers of the GeoPackage, by lowercase name.
+    expected_layers : set[str]
+        The lowercase names of all layers HYDROLIB reads in this DAMO version; a layer
+        with one of these names is read under it and is no candidate.
+    hydamo_version : str
+        The DAMO version, for the message.
+    """
+    candidates = [name for name in available_layers if name not in expected_layers]
+    matches = difflib.get_close_matches(layer.lower(), candidates, n=3, cutoff=0.8)
+    if matches:
+        found = ", ".join(f'"{available_layers[m]}"' for m in matches)
+        logger.warning(
+            'HyDAMO layer "%s" (DAMO %s) is not in the GeoPackage, so it is not loaded, '
+            "but the GeoPackage has %s, which is not read. If that is the same layer, "
+            'rename it to "%s".',
+            layer,
+            hydamo_version,
+            found,
+            layer,
+        )
+
+
+def _warn_references_to_missing_layers(
+    hydamo: HyDAMO,
+    missing_tables: list[str],
+    sources: dict[str, SourceLayer],
+    hydamo_version: str,
+) -> None:
+    """Warn when a loaded layer refers to, or needs, a layer that is not in the GeoPackage.
+
+    A missing optional layer is only logged as INFO. It is a warning when a loaded
+    table needs it to be converted, by the data model:
+
+    - `Relation.needed_by_parent`: the loaded parent needs the missing child, e.g.
+      pumps their Sturing; the conversion would fail, or skip the objects, later;
+    - `Relation.needed_by_child`: loaded child rows refer to the missing parent and
+      need it, e.g. catchments with a lateraleknoopid and no lateraleknoop layer.
+
+    Other references to a missing layer (e.g. openings of weirs that are not there)
+    are logged as INFO: those objects are just not used.
+
+    Parameters
+    ----------
+    hydamo : HyDAMO
+        The HyDAMO object with the loaded tables.
+    missing_tables : list[str]
+        The HyDAMO tables whose (optional) layer is not in the GeoPackage.
+    sources : dict[str, SourceLayer]
+        The layer of each table in this DAMO version.
+    hydamo_version : str
+        The DAMO version, for the message.
+    """
+    relations = [r for r in vars(DamoRelations).values() if isinstance(r, Relation)]
+    for relation in relations:
+        if relation.needed_by_parent and relation.child_table in missing_tables:
+            _warn_missing_needed_child(hydamo, relation, sources, hydamo_version)
+        if relation.needed_by_child:
+            _warn_empty_needed_references(hydamo, relation, sources, hydamo_version)
+        if relation.parent_table in missing_tables:
+            _log_references_to_missing_parent(hydamo, relation, sources, hydamo_version)
+
+
+def _warn_missing_needed_child(
+    hydamo: HyDAMO,
+    relation: Relation,
+    sources: dict[str, SourceLayer],
+    hydamo_version: str,
+) -> None:
+    """Warn when the missing child layer of a relation is needed by loaded parent rows.
+
+    Parameters
+    ----------
+    hydamo : HyDAMO
+        The HyDAMO object with the loaded tables.
+    relation : Relation
+        A relation with `needed_by_parent`, whose child layer is not in the GeoPackage.
+    sources : dict[str, SourceLayer]
+        The layer of each table in this DAMO version.
+    hydamo_version : str
+        The DAMO version, for the message.
+    """
+    parent = getattr(hydamo, relation.parent_table, None)
+    if parent is None or parent.empty:
+        return
+    logger.warning(
+        'HyDAMO layer "%s" (DAMO %s) is not in the GeoPackage, but layer "%s" '
+        "(%d row(s)) needs it: %s (%s.%s = %s.%s). Converting them will fail "
+        "or skip them.",
+        sources[relation.child_table].layer,
+        hydamo_version,
+        sources[relation.parent_table].layer,
+        len(parent),
+        relation.needed_by_parent,
+        relation.child_table,
+        relation.foreign_key,
+        relation.parent_table,
+        relation.parent_key,
+    )
+
+
+def _log_references_to_missing_parent(
+    hydamo: HyDAMO,
+    relation: Relation,
+    sources: dict[str, SourceLayer],
+    hydamo_version: str,
+) -> None:
+    """Log loaded child rows that refer to the missing parent layer of a relation.
+
+    It is a warning when the child rows need their parent (`needed_by_child`), and
+    INFO otherwise.
+
+    Parameters
+    ----------
+    hydamo : HyDAMO
+        The HyDAMO object with the loaded tables.
+    relation : Relation
+        A relation whose parent layer is not in the GeoPackage.
+    sources : dict[str, SourceLayer]
+        The layer of each table in this DAMO version.
+    hydamo_version : str
+        The DAMO version, for the message.
+    """
+    child = getattr(hydamo, relation.child_table, None)
+    if child is None or child.empty or relation.foreign_key not in child.columns:
+        return
+    referring = int(child[relation.foreign_key].notna().sum())
+    if referring == 0:
+        return
+    need = f": {relation.needed_by_child}" if relation.needed_by_child else ""
+    logger.log(
+        logging.WARNING if relation.needed_by_child else logging.INFO,
+        'HyDAMO layer "%s" (DAMO %s) is not in the GeoPackage, but %d row(s) of layer '
+        '"%s" refer to it through %s.%s = %s.%s%s. Those references point to nothing.',
+        sources[relation.parent_table].layer,
+        hydamo_version,
+        referring,
+        sources[relation.child_table].layer,
+        relation.child_table,
+        relation.foreign_key,
+        relation.parent_table,
+        relation.parent_key,
+        need,
+    )
+
+
+def _warn_empty_needed_references(
+    hydamo: HyDAMO,
+    relation: Relation,
+    sources: dict[str, SourceLayer],
+    hydamo_version: str,
+) -> None:
+    """Warn when loaded rows that need their parent (`Relation.needed_by_child`) refer to none.
+
+    E.g. catchments with an empty lateraleknoopid get no RR boundary node, whether
+    the lateraleknoop layer is there or not.
+
+    Parameters
+    ----------
+    hydamo : HyDAMO
+        The HyDAMO object with the loaded tables.
+    relation : Relation
+        A relation with `needed_by_child`.
+    sources : dict[str, SourceLayer]
+        The layer of each table in this DAMO version.
+    hydamo_version : str
+        The DAMO version, for the message.
+    """
+    child = getattr(hydamo, relation.child_table, None)
+    if child is None or child.empty or relation.foreign_key not in child.columns:
+        return
+    keys = child[relation.foreign_key]
+    empty = keys.isna() | (keys.astype(str).str.strip() == "")
+    if not empty.any():
+        return
+    names = child.index[empty.to_numpy()].astype(str).tolist()
+    logger.warning(
+        'HyDAMO layer "%s" (DAMO %s): %d of %d row(s) have no %s, so they are not coupled '
+        'to layer "%s": %s. First rows: %s.',
+        sources[relation.child_table].layer,
+        hydamo_version,
+        int(empty.sum()),
+        len(child),
+        relation.foreign_key,
+        sources[relation.parent_table].layer,
+        relation.needed_by_child,
+        ", ".join(names[:10]),
+    )
