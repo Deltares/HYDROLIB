@@ -22,6 +22,7 @@ dependencies = [
   # implicit dependency, specific version follows from hydrolib-core
   "meshkernel",
   # Pin hydrolib-core per hydrolib release
+  # https://github.com/Deltares/HYDROLIB/issues/273
   "hydrolib-core>=1.6.1,<1.7",
   # 2.5 pin can be removed once we move to pandas 3.0.6 or newer: https://github.com/pandas-dev/pandas/pull/66621
   # pandas 3 is not yet supported: https://github.com/Deltares/HYDROLIB/issues/225
