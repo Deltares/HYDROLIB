@@ -21,8 +21,8 @@ dependencies = [
   "typing_extensions>=4.6",
   # implicit dependency, specific version follows from hydrolib-core
   "meshkernel",
-  # upper pin <2 because hydrolib-core will remove support for some quantities/blocks
-  "hydrolib-core>=1.6.1,<2",
+  # Pin hydrolib-core per hydrolib release
+  "hydrolib-core>=1.6.1,<1.7",
   # 2.5 pin can be removed once we move to pandas 3.0.6 or newer: https://github.com/pandas-dev/pandas/pull/66621
   # pandas 3 is not yet supported: https://github.com/Deltares/HYDROLIB/issues/225
   "numpy>=2,<2.5",
