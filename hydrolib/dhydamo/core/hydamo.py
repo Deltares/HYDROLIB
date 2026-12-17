@@ -39,7 +39,7 @@ from hydrolib.dhydamo.core.data_model import (
     DamoRelations,
     Geotype,
 )
-from hydrolib.dhydamo.core.relations import build_cascade_plan
+from hydrolib.dhydamo.core.relations import RelationKeyError, build_cascade_plan
 from hydrolib.dhydamo.geometry import zonal
 from hydrolib.dhydamo.geometry.spatial import find_nearest_branch
 from hydrolib.dhydamo.io.common import ExtendedDataFrame, ExtendedGeoDataFrame
@@ -468,6 +468,13 @@ class HyDAMO:
             from the dataframe object stored on this ``HyDAMO`` instance.
             Supply this when ``extendedgdf`` is a dataframe copy; the named
             table must still exist as an attribute on this instance.
+
+        Raises
+        ------
+        RelationKeyError
+            A KeyError, if a related table lacks the column of a relation on the cascade
+            path. The message names the tables, their DAMO layers and how they are
+            coupled. Nothing is dropped then.
         """
         # Snap the extended geodataframe to branches
         extendedgdf.snap_to_branch(branches, snap_method, maxdist=maxdist)
@@ -490,7 +497,13 @@ class HyDAMO:
                 raise ValueError(
                     "Could not determine the HyDAMO source table for the dataframe; pass source_table explicitly"
                 )
-            drop_plan = build_cascade_plan(self, source_table, drop_idx)
+            try:
+                drop_plan = build_cascade_plan(self, source_table, drop_idx)
+            except RelationKeyError as err:
+                raise RelationKeyError(
+                    f"{err}\nNothing was dropped. To drop only the rows of '{source_table}', "
+                    "without their related rows, use drop_related=False."
+                ) from None
 
         # Drop the source and all related rows only after the plan is complete.
         # inplace: returning a copy of an ExtendedGeoDataFrame gives a plain GeoDataFrame

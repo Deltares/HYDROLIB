@@ -16,7 +16,8 @@ from netCDF4 import Dataset, chartostring
 from pydantic import ConfigDict, validate_call
 from shapely.geometry import Point
 
-from hydrolib.dhydamo.core.data_model import DamoRelations
+from hydrolib.dhydamo.core.data_model import DamoRelations, Relation
+from hydrolib.dhydamo.core.relations import damo_layer
 from hydrolib.dhydamo.geometry.mesh import Network
 from hydrolib.dhydamo.io.common import ExtendedDataFrame, ExtendedGeoDataFrame
 
@@ -29,6 +30,55 @@ if TYPE_CHECKING:
     )
 
 logger = logging.getLogger(__name__)
+
+
+def _require_related_table(
+    related: pd.DataFrame,
+    relation: Relation,
+    objects: pd.DataFrame,
+    need: str,
+    hydamo_version: str | None,
+) -> None:
+    """Raise a ValueError when objects need a related table that lacks its key column.
+
+    E.g. measured profiles need their roughness (RuwheidProfiel), and pumps their
+    control (Sturing). A table without columns means that its layer is not in the
+    GeoPackage, or not under the name HYDROLIB looks for. A table that has the key
+    column but no rows for some objects is left to the converter, which handles those
+    objects one by one.
+
+    Parameters
+    ----------
+    related : pandas.DataFrame
+        The related table, the child of *relation*, as passed to the converter.
+    relation : Relation
+        The relation that couples the related table (child) to the objects (parent).
+    objects : pandas.DataFrame
+        The objects that need the related table; nothing is checked when it is empty.
+    need : str
+        What the objects need, for the message, e.g. ``"roughness"``.
+    hydamo_version : str or None
+        DAMO version the data was loaded from, for the layer names in the message.
+    """
+    key = relation.foreign_key
+    if objects.empty or key in related.columns:
+        # with the key column, objects without related rows are handled one by one
+        return
+    layer = damo_layer(relation.child_table, hydamo_version)
+    parent_layer = damo_layer(relation.parent_table, hydamo_version)
+    version = f" {hydamo_version}" if hydamo_version else ""
+    if related.empty:
+        problem = "is empty, without columns"
+    else:
+        problem = (
+            f"has no column '{key}' (columns: {', '.join(map(str, related.columns))})"
+        )
+    raise ValueError(
+        f"No {need} for the {len(objects)} objects of '{relation.parent_table}': the table "
+        f"'{relation.child_table}' (DAMO{version} layer '{layer}') {problem}. They are coupled "
+        f"through {layer}.{key} = {parent_layer}.{relation.parent_key}. Check that the GeoPackage "
+        f"has the layer '{layer}' under that name and that it was loaded."
+    )
 
 
 class RoughnessVariant(Enum):
@@ -206,6 +256,13 @@ class CrossSectionsIO:
                 raise ValueError(
                     "crosssection_roughness is required with crosssections."
                 )
+            _require_related_table(
+                crosssection_roughness,
+                DamoRelations.PROFILE_ROUGHNESS,
+                dp_branches,
+                "roughness",
+                self.crosssections.hydamo.source_damo_version,
+            )
             # 1. Collect cross sections from 'dwarsprofielen'
             yz_profiles = self.crosssections.crosssection_to_yzprofiles(
                 dp_branches,
@@ -311,6 +368,13 @@ class CrossSectionsIO:
                 raise ValueError(
                     "crosssection_roughness is required with crosssections."
                 )
+            _require_related_table(
+                crosssection_roughness,
+                DamoRelations.PROFILE_ROUGHNESS,
+                dp_structures,
+                "roughness",
+                self.crosssections.hydamo.source_damo_version,
+            )
             # 1. Collect cross sections from 'dwarsprofielen'
             yz_profiles = self.crosssections.crosssection_to_yzprofiles(
                 dp_structures,
@@ -1565,6 +1629,14 @@ class StructuresIO:
         management_pump = DamoRelations.MANAGEMENT_PUMP
         if pumps is None or management is None:
             raise ValueError("pumps and management are required.")
+        # a pump gets its start and stop levels from its control
+        _require_related_table(
+            management,
+            management_pump,
+            pumps,
+            "control (start and stop levels)",
+            self.structures.hydamo.source_damo_version,
+        )
 
         # Add sturing to pumps
         for pumpstation in pumpstations.itertuples():

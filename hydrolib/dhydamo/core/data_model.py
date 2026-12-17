@@ -633,6 +633,14 @@ class Relation:
         HyDAMO attribute of the table that is referred to.
     parent_key : str
         Column of the parent table that is referred to. Defaults to ``"globalid"``.
+    needed_by_parent : str, optional
+        Why converting the parent objects needs the child rows, e.g. pumps their
+        control. Loading warns when the parent layer is there and the child layer
+        is not. None (default) when the child rows are optional for the parent.
+    needed_by_child : str, optional
+        Why converting the child objects needs the parent they refer to, e.g.
+        catchments their lateral. Loading warns when child rows refer to a parent
+        layer that is not there. None (default): such references are only logged.
     """
 
     name: str
@@ -640,6 +648,8 @@ class Relation:
     foreign_key: str
     parent_table: str
     parent_key: str = "globalid"
+    needed_by_parent: str | None = None
+    needed_by_child: str | None = None
 
     def parents_of(
         self,
@@ -747,6 +757,7 @@ class DamoRelations:
         child_table="profile_roughness",
         foreign_key="profielpuntid",
         parent_table="profile",
+        needed_by_parent="measured profiles get their roughness from it",
     )
     PROFILE_LINE_GROUP = Relation(
         name="profile_line_group",
@@ -784,12 +795,14 @@ class DamoRelations:
         foreign_key="normgeparamprofielid",
         parent_table="param_profile",
         parent_key="normgeparamprofielid",
+        needed_by_parent="parameterised profiles get their bottom width, levels and slopes from it",
     )
     OPENING_WEIR = Relation(
         name="opening_weir",
         child_table="opening",
         foreign_key="stuwid",
         parent_table="weirs",
+        needed_by_parent="weirs get their crest level and width from their openings",
     )
     OPENING_MANAGEMENT_DEVICE = Relation(
         name="opening_management_device",
@@ -802,6 +815,7 @@ class DamoRelations:
         child_table="management_device",
         foreign_key="kunstwerkopeningid",
         parent_table="opening",
+        needed_by_parent="an opening is an overflow or underflow by its management device; an opening without one is skipped",
     )
     MANAGEMENT_DEVICE_CULVERT = Relation(
         name="management_device_culvert",
@@ -820,12 +834,14 @@ class DamoRelations:
         child_table="pumps",
         foreign_key="gemaalid",
         parent_table="pumpstations",
+        needed_by_parent="a pumping station without pumps is skipped",
     )
     MANAGEMENT_PUMP = Relation(
         name="management_pump",
         child_table="management",
         foreign_key="pompid",
         parent_table="pumps",
+        needed_by_parent="pumps get their start and stop levels from their control",
     )
     MANAGEMENT_DEVICE = Relation(
         name="management_device",
@@ -844,6 +860,7 @@ class DamoRelations:
         child_table="catchments",
         foreign_key="lateraleknoopid",
         parent_table="laterals",
+        needed_by_child="catchments drain to their lateral, which becomes their RR boundary node",
     )
 
 

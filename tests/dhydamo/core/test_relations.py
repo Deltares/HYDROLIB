@@ -4,7 +4,11 @@ import pandas as pd
 import pytest
 from hydrolib.dhydamo.core.data_model import DamoRelations
 from hydrolib.dhydamo.core.hydamo import HyDAMO
-from hydrolib.dhydamo.core.relations import build_cascade_plan, follow_relation
+from hydrolib.dhydamo.core.relations import (
+    RelationKeyError,
+    build_cascade_plan,
+    follow_relation,
+)
 
 
 def _hydamo(**tables: pd.DataFrame) -> HyDAMO:
@@ -223,6 +227,66 @@ def test_follow_relation_rejects_unrelated_source_table() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("missing_in", "column"),
+    [
+        ("profile_roughness", "profielpuntid"),  # the key of the target table
+        ("profile", "globalid"),  # the key of the source rows
+    ],
+    ids=["target-key", "source-key"],
+)
+def test_follow_relation_explains_a_missing_key(missing_in: str, column: str) -> None:
+    hydamo = _profile_hydamo()
+    table = getattr(hydamo, missing_in)
+    setattr(hydamo, missing_in, table.drop(columns=column).assign(other=1))
+
+    with pytest.raises(RelationKeyError) as err:
+        follow_relation(
+            hydamo, DamoRelations.PROFILE_ROUGHNESS, "profile", hydamo.profile
+        )
+
+    message = str(err.value)
+    assert isinstance(err.value, KeyError)
+    assert f"column '{column}' is missing in table '{missing_in}'" in message
+    # which tables, layers and columns the relation couples
+    assert (
+        "profile_roughness (DAMO layer 'RuwheidProfiel'), column 'profielpuntid'"
+        in message
+    )
+    assert "profile (DAMO layer 'ProfielPunt'), column 'globalid'" in message
+    assert f"Columns of '{missing_in}':" in message
+    assert "other" in message
+
+
+def test_follow_relation_to_an_empty_table_returns_no_rows() -> None:
+    # an empty table, e.g. a layer that was not loaded (as on a new HyDAMO), has
+    # nothing to relate to, also without the key column
+    hydamo = _profile_hydamo()
+    hydamo.profile_roughness = HyDAMO().profile_roughness
+
+    target_table, target_rows = follow_relation(
+        hydamo, DamoRelations.PROFILE_ROUGHNESS, "profile", hydamo.profile
+    )
+
+    assert target_table == "profile_roughness"
+    assert target_rows.empty
+
+
+def test_build_cascade_plan_names_the_cascade_path_of_a_missing_key() -> None:
+    hydamo = _profile_hydamo()
+    hydamo.profile_line = hydamo.profile_line.drop(columns="profielgroepid")
+
+    with pytest.raises(
+        RelationKeyError,
+        match="column 'profielgroepid' is missing in table 'profile_line'",
+    ) as err:
+        build_cascade_plan(hydamo, "profile", pd.Index(["p1"]))
+
+    assert "cascade from 'profile': profile -> profile_line -> profile_group" in str(
+        err.value
+    )
+
+
 def test_build_cascade_plan_follows_profile_paths() -> None:
     hydamo = _profile_hydamo()
 
@@ -314,3 +378,22 @@ def test_build_cascade_plan_rejects_a_table_hydamo_does_not_have(
     # then drop the source rows and leave their related rows behind.
     with pytest.raises(ValueError, match=f"'{source_table}'"):
         build_cascade_plan(_structure_hydamo(), source_table, pd.Index(["w1"]))
+
+
+def test_missing_key_message_names_the_layer_of_the_loaded_damo_version() -> None:
+    # management devices come from Regelmiddel in DAMO 2.2 and from Afsluitmiddel in 2.5
+    hydamo = _structure_hydamo()
+    hydamo.source_damo_version = "2.5"
+    hydamo.management_device = hydamo.management_device.drop(
+        columns="kunstwerkopeningid"
+    )
+
+    with pytest.raises(RelationKeyError) as err:
+        follow_relation(
+            hydamo,
+            DamoRelations.MANAGEMENT_DEVICE_OPENING,
+            "opening",
+            hydamo.opening,
+        )
+
+    assert "management_device (DAMO 2.5 layer 'Afsluitmiddel')" in str(err.value)
