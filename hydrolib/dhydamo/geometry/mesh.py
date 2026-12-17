@@ -883,7 +883,9 @@ def links1d2d_add_links_2d_to_1d_embedded(
 
     # Get the max edge distance
     nodes2d = np.stack([mesh2d_output.node_x, mesh2d_output.node_y], axis=1)
-    edge_node_crds = nodes2d[network._mesh2d.mesh2d_edge_nodes]
+    # TODO: fix in hydrolib-core, mesh2d_edge_nodes is annotated np.ndarray[int, int] (like #1314):
+    # https://github.com/Deltares/HYDROLIB-core/issues/1314
+    edge_node_crds = nodes2d[network._mesh2d.mesh2d_edge_nodes]  # type: ignore[index]
 
     diff = edge_node_crds[:, 0, :] - edge_node_crds[:, 1, :]
     maxdiff = np.hypot(diff[:, 0], diff[:, 1]).max()
