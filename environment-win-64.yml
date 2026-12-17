@@ -30,7 +30,6 @@ dependencies:
   - jupyter-client==8.10.0
   - rpds-py==2026.9.1
   - distlib==0.4.5
-  - hydrolib-core==1.7.0
   - jedi==0.20.2
   - filelock==4.6.1
   - coverage==7.18.0
@@ -48,7 +47,6 @@ dependencies:
   - lxml==6.2.1
   - exactextract==0.3.0
   - scipy==1.18.1
-  - types-python-dateutil==2.9.0.20261217
   - affine==3.0.1
   - click-plugins==1.1.1.2
   - markupsafe==3.0.4
@@ -75,16 +73,16 @@ dependencies:
   - fsspec==2026.9.0
   - pure-eval==0.2.4
   - certifi==2026.11.20
+  - types-geopandas==1.2.0.20261204
   - kiwisolver==1.5.1
   - pygments==2.21.0
   - partd==1.4.2
   - cligj==0.7.2
-  - types-tqdm==4.70.0.20261217
   - wcwidth==0.9.6
+  - types-python-dateutil==2.9.0.20261215
   - fiona==1.10.1
   - branca==0.8.2
   - platformdirs==4.15.1
-  - types-geopandas==1.2.1.20261216
   - charset-normalizer==3.5.3
   - pandas==2.3.3
   - pydantic==2.14.4
@@ -102,19 +100,19 @@ dependencies:
   - librt==0.17.0
   - numpy==2.4.6
   - traitlets==5.16.1
-  - types-pytz==2026.6.0.20261217
   - ipython-pygments-lexers==1.2.0
+  - meshkernel==8.4.1
   - psutil==7.2.2
   - dask==2026.11.0
   - mypy-extensions==1.2.0
   - pytz==2026.6
+  - mypy==2.4.1
   - pyproj==3.8.0
   - packaging==26.4
   - virtualenv==21.18.1
   - ruff==0.17.7
   - openpyxl==3.1.5
   - et-xmlfile==2.0.0
-  - meshkernel==8.4.2
   - ipywidgets==8.1.9
   - jsonschema==4.22.0
   - xarray==2026.12.0
@@ -125,10 +123,11 @@ dependencies:
   - pydantic-settings==2.16.4
   - asttokens==3.0.2
   - rasterio==1.5.2
-  - mypy==2.5.0
   - toolz==1.2.0
   - cfgv==3.5.0
+  - types-tqdm==4.70.0.20261215
   - locket==1.0.0
+  - hydrolib-core==1.6.1
   - types-shapely==2.2.0.20261204
   - typing-inspection==0.4.5
   - cycler==0.12.1
@@ -140,6 +139,7 @@ dependencies:
   - netcdf4==1.7.5.1.post1
   - shapely==2.2.0
   - tornado==6.6.2
+  - types-pytz==2026.6.0.20261206
   - numpy-typing-compat==20260602.2.4
   - pyzmq==27.3.0
   - identify==2.6.20

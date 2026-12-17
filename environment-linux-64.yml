@@ -38,7 +38,6 @@ dependencies:
   - librt==0.17.0
   - rpds-py==2026.9.1
   - distlib==0.4.5
-  - hydrolib-core==1.7.0
   - pyogrio==0.13.0
   - ptyprocess==0.7.0
   - jedi==0.20.2
@@ -56,7 +55,6 @@ dependencies:
   - widgetsnbextension==4.0.16
   - python-discovery==1.9.14
   - coverage==7.18.0
-  - types-python-dateutil==2.9.0.20261217
   - affine==3.0.1
   - click-plugins==1.1.1.2
   - parso==0.8.8
@@ -73,6 +71,7 @@ dependencies:
   - debugpy==1.8.22
   - iniconfig==2.3.1
   - tornado==6.6.2
+  - mypy==2.4.1
   - pyproj==3.8.0
   - comm==0.2.3
   - python-dotenv==1.2.4
@@ -83,15 +82,15 @@ dependencies:
   - fsspec==2026.9.0
   - pure-eval==0.2.4
   - certifi==2026.11.20
+  - types-geopandas==1.2.0.20261204
   - pygments==2.21.0
   - partd==1.4.2
   - cligj==0.7.2
   - contourpy==1.4.0
-  - types-tqdm==4.70.0.20261217
+  - types-python-dateutil==2.9.0.20261215
   - branca==0.8.2
   - ruff==0.17.7
   - platformdirs==4.15.1
-  - types-geopandas==1.2.1.20261216
   - exactextract==0.3.0
   - pydantic==2.14.4
   - hydamo-validation==1.7.0
@@ -107,7 +106,6 @@ dependencies:
   - xyzservices==2026.9.1
   - optype==0.19.0
   - traitlets==5.16.1
-  - types-pytz==2026.6.0.20261217
   - shapely==2.2.0
   - ipython-pygments-lexers==1.2.0
   - dask==2026.11.0
@@ -131,12 +129,14 @@ dependencies:
   - pandas-stubs==2.3.3.260113
   - pydantic-settings==2.16.4
   - asttokens==3.0.2
-  - meshkernel==8.4.2
   - toolz==1.2.0
   - cfgv==3.5.0
+  - types-tqdm==4.70.0.20261215
   - locket==1.0.0
+  - hydrolib-core==1.6.1
   - types-shapely==2.2.0.20261204
   - fiona==1.10.1
+  - meshkernel==8.4.1
   - typing-inspection==0.4.5
   - scipy==1.18.1
   - pandas==2.3.3
@@ -147,7 +147,7 @@ dependencies:
   - pyparsing==3.3.4
   - stack-data==0.6.3
   - pathspec==1.1.1
-  - mypy==2.5.0
+  - types-pytz==2026.6.0.20261206
   - numpy-typing-compat==20260602.2.4
   - identify==2.6.20
   - kiwisolver==1.5.1
