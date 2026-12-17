@@ -6,57 +6,61 @@ dependencies:
 - _openmp_mutex ==4.5 20_gnu
 - bzip2 ==1.0.8 hda65f42_10
 - ld_impl_linux-64 ==2.46.1 default_hbd61a6d_103
-- libexpat ==2.9.0 hd2095e1_0
+- libexpat ==2.11.0 hd2095e1_0
 - libffi ==3.7.0 h81df57d_1
-- libgcc ==16.2.0 ha9f2e26_7
-- libgomp ==16.2.0 he0feb66_7
-- liblzma ==5.8.3 hb03c661_1
+- libgcc ==16.2.0 ha9f2e26_8
+- libgomp ==16.2.0 he0feb66_8
+- liblzma ==5.8.5 h7cc23a3_0
 - libnsl ==2.0.1 hb9d3cd8_1
 - libpython ==3.12.16 ha57cdbe_0_cpython
-- libsqlite ==3.54.1 h0737f62_101
+- libsqlite ==3.55.0 h0737f62_100
 - libuuid ==2.42.4 hcfc3c73_1
 - libxcrypt ==4.4.38 h280c20c_0
-- libzlib ==1.3.2 h25fd6f3_3
+- libzlib ==1.3.2 hc0fcb76_4
 - ncurses ==6.6 hdb14827_1
 - openssl ==3.6.5 h781a0a9_0
 - python ==3.12.16 h5f976f7_0_cpython
-- readline ==8.3 hd6e31c0_1
+- readline ==8.3 h45f7bd0_2
 - tk ==8.6.13 noxft_h1df4ec4_4
 - zstd ==1.5.7 hb78ec9c_7
-- ca-certificates ==2026.10.23 hbd8a1cb_0
+- ca-certificates ==2026.11.20 hbd8a1cb_0
 - tzdata ==2026e h5d301ff_0
 - pip
 - pip:
   - -e ./
-  - filelock==4.2.9
   - strenum==0.5.0
-  - rasterstats==0.21.0
+  - pyyaml==6.0.5
+  - ipython==9.19.1
   - rasterio==1.5.2
   - nest-asyncio2==1.7.4
-  - lxml==6.1.3
-  - virtualenv==21.15.6
   - tzdata==2026.6
   - jupyter-client==8.10.0
-  - types-pytz==2026.6.0.20261031
+  - librt==0.17.0
   - rpds-py==2026.9.1
+  - distlib==0.4.5
+  - hydrolib-core==1.7.0
   - pyogrio==0.13.0
   - ptyprocess==0.7.0
+  - jedi==0.20.2
+  - filelock==4.6.1
   - scipy-stubs==1.18.1.1
+  - urllib3==2.8.1
   - referencing==0.37.0
   - pyzmq==27.3.0
-  - simplejson==4.2.0
   - nodeenv==1.12.0
   - python-dateutil==4.0.0
+  - idna==3.22
   - click==8.5.1
-  - certifi==2026.10.23
   - jupyterlab-widgets==3.0.17
+  - lxml==6.2.1
   - widgetsnbextension==4.0.16
-  - tornado==6.6.1
-  - pyparsing==3.3.3
-  - pydantic-settings==2.16.2
+  - python-discovery==1.9.14
+  - coverage==7.18.0
+  - types-python-dateutil==2.9.0.20261217
   - affine==3.0.1
   - click-plugins==1.1.1.2
-  - xarray==2026.9.0
+  - parso==0.8.8
+  - folium==1.0.0
   - pluggy==1.7.0
   - matplotlib-inline==0.2.2
   - jsonschema-specifications==2025.9.1
@@ -68,74 +72,70 @@ dependencies:
   - prompt-toolkit==3.0.53
   - debugpy==1.8.22
   - iniconfig==2.3.1
-  - idna==3.20
-  - mypy==2.4.1
+  - tornado==6.6.2
   - pyproj==3.8.0
   - comm==0.2.3
   - python-dotenv==1.2.4
+  - tqdm==4.70.2
   - jinja2==3.1.6
-  - packaging==26.3
   - attrs==26.1.0
-  - types-geopandas==1.2.0.20261107
+  - charset-normalizer==3.5.3
   - fsspec==2026.9.0
   - pure-eval==0.2.4
-  - types-shapely==2.2.0.20261117
-  - types-python-dateutil==2.9.0.20261116
+  - certifi==2026.11.20
   - pygments==2.21.0
   - partd==1.4.2
-  - pydantic==2.14.3
-  - coverage==7.17.2
   - cligj==0.7.2
   - contourpy==1.4.0
-  - platformdirs==4.14.5
+  - types-tqdm==4.70.0.20261217
   - branca==0.8.2
-  - fonttools==4.68.0
-  - charset-normalizer==3.5.2
+  - ruff==0.17.7
+  - platformdirs==4.15.1
+  - types-geopandas==1.2.1.20261216
   - exactextract==0.3.0
-  - cloudpickle==3.1.2
-  - pyyaml==6.0.3
-  - pydantic-core==2.50.4
-  - urllib3==2.8.0
+  - pydantic==2.14.4
   - hydamo-validation==1.7.0
-  - parso==0.8.7
   - numpy==2.4.6
   - annotated-types==0.8.0
+  - geopandas==1.2.1
   - pytest-cov==7.1.0
   - pexpect==4.9.0
   - requests==2.34.2
   - cftime==1.6.6.1
+  - cloudpickle==3.1.3
   - ipykernel==7.4.0
-  - tqdm==4.70.1
   - xyzservices==2026.9.1
   - optype==0.19.0
-  - python-discovery==1.9.5
   - traitlets==5.16.1
+  - types-pytz==2026.6.0.20261217
   - shapely==2.2.0
-  - librt==0.16.0
-  - ruff==0.17.4
+  - ipython-pygments-lexers==1.2.0
+  - dask==2026.11.0
   - psutil==7.2.2
   - mypy-extensions==1.2.0
-  - folium==0.20.0
   - pytz==2026.6
-  - types-tqdm==4.70.0.20261106
+  - wcwidth==0.9.6
   - matplotlib==3.11.2
-  - meshkernel==8.4.0
-  - ipython==9.18.1
-  - jedi==0.20.1
+  - fonttools==4.69.1
+  - packaging==26.4
+  - virtualenv==21.18.1
+  - pydantic-core==2.50.5
   - openpyxl==3.1.5
-  - distlib==0.4.4
   - et-xmlfile==2.0.0
   - ipywidgets==8.1.9
   - ast-serialize==0.13.1
-  - geopandas==1.2.0
   - jsonschema==4.22.0
+  - xarray==2026.12.0
+  - simplejson==4.3.0
+  - rasterstats==0.23.0
   - pandas-stubs==2.3.3.260113
+  - pydantic-settings==2.16.4
   - asttokens==3.0.2
-  - ipython-pygments-lexers==1.1.1
+  - meshkernel==8.4.2
   - toolz==1.2.0
   - cfgv==3.5.0
   - locket==1.0.0
-  - hydrolib-core==1.6.1
+  - types-shapely==2.2.0.20261204
   - fiona==1.10.1
   - typing-inspection==0.4.5
   - scipy==1.18.1
@@ -144,10 +144,10 @@ dependencies:
   - cycler==0.12.1
   - jupyter-core==5.9.1
   - pre-commit==4.7.0
+  - pyparsing==3.3.4
   - stack-data==0.6.3
   - pathspec==1.1.1
-  - dask==2026.8.0
+  - mypy==2.5.0
   - numpy-typing-compat==20260602.2.4
   - identify==2.6.20
-  - wcwidth==0.9.4
   - kiwisolver==1.5.1
