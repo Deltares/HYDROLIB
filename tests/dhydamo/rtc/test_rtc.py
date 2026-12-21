@@ -985,6 +985,46 @@ def test_only_timeseries_without_data(tmp_path: Path) -> None:
         DRTCModel(HyDAMO(), fm, output_path=tmp_path, rtc_onlytimeseries=True)
 
 
+def _only_timeseries_fm() -> FMModel:
+    fm = FMModel()
+    fm.time.refdate = 20200101
+    fm.time.tstop = 86400
+    return fm
+
+
+def _timeseries(structure_id: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        {structure_id: [27.0, 27.2]},
+        index=pd.date_range("2020-01-01", periods=2, freq="D"),
+    )
+
+
+def _set_empty_management(hydamo: HyDAMO) -> None:
+    hydamo.management.set_data(
+        pd.DataFrame(columns=["code", "globalid", "regelmiddelid", "pompid"]),
+        index_col=None,
+    )
+
+
+def test_only_timeseries_unknown_structure(tmp_path: Path) -> None:
+    hydamo = HyDAMO()
+    hydamo.structures.rweirs_df = pd.DataFrame({"id": ["S_1"]})
+    hydamo.structures.orifices_df = pd.DataFrame({"id": ["O_1"]})
+    hydamo.structures.pumps_df = pd.DataFrame({"id": ["P_1"]})
+    _set_empty_management(hydamo)
+    fm = _only_timeseries_fm()
+    timeseries = _timeseries("XYZ")
+
+    with pytest.raises(ValueError, match="'XYZ'"):
+        DRTCModel(
+            hydamo,
+            fm,
+            output_path=tmp_path,
+            rtc_onlytimeseries=True,
+            rtc_timeseriesdata=timeseries,
+        )
+
+
 def test_state_from_file_missing(
     minimal_drtc: tuple[DRTCModel, HyDAMO], tmp_path: Path
 ) -> None:

@@ -254,8 +254,9 @@ class DRTCModel:
             Build the RTC control from ``rtc_timeseriesdata`` only;
             ``complex_controllers_folder`` is then ignored. Defaults to False.
         rtc_timeseriesdata : pd.DataFrame, optional
-            Time series used with ``rtc_onlytimeseries``, with the structure ids as
-            columns. Defaults to None.
+            Time series used with ``rtc_onlytimeseries``, with the ids of (rectangular)
+            weirs, orifices and pumps as columns; another column raises a ValueError.
+            Defaults to None.
         complex_controllers_folder : list[Path or str], Path or str, optional
             Folder(s) with custom RTC XML files to import, without
             ``rtc_onlytimeseries``. Defaults to None.
@@ -376,12 +377,18 @@ class DRTCModel:
                     "`rtc_timeseriesdata` is required when `rtc_onlytimeseries=True`."
                 )
             for name, data in rtc_timeseriesdata.items():
+                steering_var = None
                 if name in hydamo.structures.rweirs_df.id.to_list():
                     steering_var = CREST_LEVEL
                 if name in hydamo.structures.orifices_df.id.to_list():
                     steering_var = GATE_LOWER_EDGE_LEVEL
                 if name in hydamo.structures.pumps_df.id.to_list():
                     steering_var = CAPACITY
+                if steering_var is None:
+                    raise ValueError(
+                        f"Time series '{name}' cannot be added as a time controller: "
+                        "it is not the id of a (rectangular) weir, orifice or pump."
+                    )
                 self.add_time_controller(
                     structure_id=str(name), steering_variable=steering_var, data=data
                 )
