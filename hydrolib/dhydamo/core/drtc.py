@@ -1473,7 +1473,8 @@ class DRTCModel:
         ----------
         pid_settings : dict, optional
             ``ki``, ``kp``, ``kd`` and ``maxspeed`` of the PID controllers, per structure
-            id and under ``"global"``. Defaults to None.
+            id and under ``"global"``. The sign of the gains differs per structure, see
+            ``add_pid_controller``. Defaults to None.
         interval_settings : dict, optional
             ``deadband`` and ``maxspeed`` of the interval controllers, per structure id
             and under ``"global"``. Defaults to None.
@@ -1675,7 +1676,9 @@ class DRTCModel:
         observation_location : str
             Id of the observation point.
         ki, kp, kd : float, optional
-            Gain factors. Default to 0.001, 0.0 and 0.0.
+            Gain factors. Default to 0.001, 0.0 and 0.0. D-RTC's error is the setpoint
+            minus the observed value, so a weir needs positive gains to control the
+            water level upstream and an orifice negative; downstream flips the sign.
         max_speed : float, optional
             Maximum speed of change of the setting. Defaults to 0.00033.
         interpolation_option : str, optional

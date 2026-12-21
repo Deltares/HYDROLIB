@@ -65,6 +65,16 @@ def _add_default_simple_control(
             "kd": 0.0,
             "maxspeed": 0.00033,
         }
+        # These weirs observe the water level upstream. Too high a level gives a
+        # negative error, and they must lower their crest, so their gains are
+        # positive, unlike the global ones.
+        for structure_id in ("BV_152054", "S_98635"):
+            pid_settings[structure_id] = {
+                "ki": 0.05,
+                "kp": 0.03,
+                "kd": 0.0,
+                "maxspeed": 0.00033,
+            }
 
         drtcmodel.from_hydamo(pid_settings=pid_settings, timeseries=timeseries)
 
@@ -152,6 +162,31 @@ def test_setup_rtc_model(caplog: pytest.LogCaptureFixture) -> None:
     assert rtcd.cc_ids is not None
     assert len(rtcd.cc_ids) == 2
     assert len(rtcd.all_controllers) == 10
+
+
+def test_setup_rtc_model_pid_gains_steer_towards_setpoint() -> None:
+    # D-RTC's error is the setpoint minus the water level, so it is negative when the
+    # water is too high. A weir then lowers its crest to drain an upstream observation
+    # point (positive gains) and raises it to hold back water from a downstream one
+    # (negative gains). An orifice or culvert then opens (negative gains).
+    expected_sign = {
+        "BV_152054": 1,  # weir, observation point upstream
+        "S_98635": 1,  # universal weir, upstream
+        "S_96544": 1,  # weir, upstream
+        "S_98740_3": -1,  # weir, 9 branches downstream
+        "S_98740_4": -1,  # weir, 9 branches downstream
+        "S_97470": -1,  # orifice, upstream
+        "D_20800": -1,  # culvert, upstream
+    }
+    rtcd = _setup_rtc_model()
+    # a new controller needs its own entry, so its sign is checked as well
+    assert set(rtcd.pid_controllers) == set(expected_sign)
+    wrong = []
+    for structure_id, pid in rtcd.pid_controllers.items():
+        for gain in ("ki", "kp", "kd"):
+            if expected_sign[structure_id] * pid[gain] < 0:
+                wrong.append(f"{structure_id} {gain}={pid[gain]}")
+    assert not wrong
 
 
 def test_complex_controller_already_present(caplog: pytest.LogCaptureFixture) -> None:
