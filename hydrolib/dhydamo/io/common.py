@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import warnings
 from collections.abc import Hashable
-from copy import deepcopy
 from pathlib import Path
 from types import ModuleType, UnionType
 from typing import Any, TypeVar
@@ -251,21 +250,37 @@ class ExtendedGeoDataFrame(gpd.GeoDataFrame):
         self.required_columns = required_columns[:]
         self.geotype = geotype
 
+    # (Geo)pandas builds the result of an operation such as drop, df[[...]], apply or astype
+    # with cls(data, ...). __init__ takes geotype as its first argument, so that call would give
+    # an empty frame. Build the result with GeoDataFrame.__init__ instead.
+    @classmethod
+    def _geodataframe_constructor_with_fallback(
+        cls, *args: Any, **kwargs: Any
+    ) -> pd.DataFrame | ExtendedGeoDataFrame:
+        """Build the result of a (Geo)pandas operation; a DataFrame if it has no geometry column."""
+        edf = cls.__new__(cls)
+        gpd.GeoDataFrame.__init__(edf, *args, **kwargs)
+        if not (edf.dtypes == "geometry").any():
+            return pd.DataFrame(edf)
+        # __finalize__ copies the geometry type and required columns of the original afterwards
+        edf.required_columns = []
+        edf.geotype = BaseGeometry
+        return edf
+
     # pandas-stubs marks DataFrame.copy as final; this override keeps the geotype and required columns
     def copy(self, deep: bool = True) -> ExtendedGeoDataFrame:  # type: ignore[misc]
-        """Return a copy that keeps the geometry type and the required columns."""
-        index = self.index.tolist() if not deep else deepcopy(self.index.tolist())
-        columns = self.columns.tolist() if not deep else deepcopy(self.columns.tolist())
-
-        edf = ExtendedGeoDataFrame(
-            geotype=self.geotype,
-            required_columns=[],
-            index=index,
-            columns=columns,
-        )
-        edf.required_columns.extend(self.required_columns[:])
-        edf.loc[:, :] = self.values if not deep else deepcopy(self.values)
-
+        """Return a copy that keeps the geometry type, the required columns, the CRS and the dtypes."""
+        if (self.dtypes == "geometry").any():
+            edf = super().copy(deep=deep)
+        else:
+            # Without a geometry column (before set_data) GeoDataFrame.copy gives a plain DataFrame
+            edf = ExtendedGeoDataFrame(
+                geotype=self.geotype,
+                data=pd.DataFrame(self).copy(deep=deep),
+                columns=self.columns.tolist(),
+            )
+        # __finalize__ shares the list with the original; give the copy its own
+        edf.required_columns = self.required_columns[:]
         return edf
 
     def delete_all(self) -> None:
