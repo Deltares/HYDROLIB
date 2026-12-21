@@ -4,6 +4,7 @@ import logging
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
@@ -137,9 +138,12 @@ def _setup_rtc_model(
     return drtcmodel
 
 
-def test_setup_rtc_model() -> None:
+def test_setup_rtc_model(caplog: pytest.LogCaptureFixture) -> None:
     rtcd = _setup_rtc_model()
-    rtcd.write_xml_v1()
+    with caplog.at_level(logging.WARNING, logger="hydrolib.dhydamo.core.drtc"):
+        rtcd.write_xml_v1()
+    # every PID and interval controller has its observation point in the model
+    assert not [m for m in caplog.messages if "hydamo.observationpoints" in m]
     # including the PID controller uwr_pid of universal weir S_98635
     assert len(rtcd.pid_controllers) == 7
     assert rtcd.pid_controllers["S_98635"]["steering_variable"] == "Crest level (s)"
@@ -980,6 +984,41 @@ def test_pid_controller_with_setpoint_series(
     # the tools config refers to the series instead of a fixed setpoint
     tools = (tmp_path / "rtc" / "rtcToolsConfig.xml").read_text()
     assert "<setpointSeries>[SP]Control group S_TEST/PID Rule</setpointSeries>" in tools
+
+
+def test_write_warns_for_missing_observation_point(
+    minimal_drtc: tuple[DRTCModel, HyDAMO], caplog: pytest.LogCaptureFixture
+) -> None:
+    drtc, hydamo = minimal_drtc
+    hydamo.observationpoints.observation_points = gpd.GeoDataFrame(
+        {"name": ["Obs_PRESENT"]}
+    )
+    drtc.add_pid_controller(
+        structure_id="S_TEST",
+        steering_variable="Crest level (s)",
+        target_variable="Water level (op)",
+        setpoint=13.0,
+        observation_location="Obs_MISSING",
+        lower_bound=12.0,
+        upper_bound=15.0,
+    )
+    drtc.add_interval_controller(
+        structure_id="O_TEST",
+        steering_variable="Gate lower edge level (s)",
+        target_variable="Discharge (op)",
+        setpoint=1.0,
+        observation_location="Obs_PRESENT",
+        setting_below=12.8,
+        setting_above=13.4,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="hydrolib.dhydamo.core.drtc"):
+        drtc.write_xml_v1()
+
+    missing = [message for message in caplog.messages if "Obs_MISSING" in message]
+    assert len(missing) == 1
+    assert "S_TEST" in missing[0]
+    assert not any("Obs_PRESENT" in message for message in caplog.messages)
 
 
 def test_interval_controller_with_string_setpoint(

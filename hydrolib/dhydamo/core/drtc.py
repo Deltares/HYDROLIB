@@ -1965,11 +1965,42 @@ class DRTCModel:
 
     def write_xml_v1(self) -> None:
         """Write all RTC XML files."""
+        self._warn_missing_observation_points()
         self.write_runtimeconfig()
         self.write_toolsconfig()
         self.write_timeseries_import()
         self.write_dataconfig()
         self.write_state_import()
+
+    def _warn_missing_observation_points(self) -> None:
+        """Warn for each PID or interval controller whose observation point is not in the model.
+
+        DIMR does not report such a point: D-Flow FM passes RTC the missing value
+        -999000 instead of the computed value, and the controller steers on it.
+        """
+        # The observation points of the D-Flow FM model are converted from this table.
+        # Without points it has no name column, hence .get("name", []).
+        obsnames = set(self.hydamo.observationpoints.observation_points.get("name", []))
+
+        # Only PID and interval controllers read an observation point; time
+        # controllers follow their time series. Entries are
+        # (controller type, structure id, observation point).
+        inputs: list[tuple[str, str, str]] = []
+        for structure_id, pid in self.pid_controllers.items():
+            inputs.append(("PID", structure_id, pid["observation_point"]))
+        for structure_id, interval in self.interval_controllers.items():
+            inputs.append(("Interval", structure_id, interval["observation_point"]))
+
+        # One warning per controller, so each affected structure is named
+        for controller_type, structure_id, observation_point in inputs:
+            if observation_point not in obsnames:
+                logger.warning(
+                    "%s controller for %s uses observation point %s, which is not in "
+                    "hydamo.observationpoints, so it gets no input from D-Flow FM.",
+                    controller_type,
+                    structure_id,
+                    observation_point,
+                )
 
     def write_runtimeconfig(self) -> None:
         """Write rtcRuntimeConfig.xml, from the template, with the model period and time step."""
