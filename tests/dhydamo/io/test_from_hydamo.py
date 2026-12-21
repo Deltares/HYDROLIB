@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
@@ -74,6 +75,63 @@ def test_extended_geodataframe_copy_preserves_metadata() -> None:
 
     assert copied.required_columns == geoms.required_columns
     assert copied.geotype is geoms.geotype
+
+
+def _points_with_value() -> ExtendedGeoDataFrame:
+    gdf = gpd.GeoDataFrame(
+        {"code": ["a", "b", "c"], "value": [1.0, np.nan, 3.0]},
+        geometry=[Point(0, 0), Point(1, 1), Point(2, 2)],
+    )
+    geoms = ExtendedGeoDataFrame(geotype=Point, required_columns=["code"])
+    geoms.set_data(gdf)
+    return geoms
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda df: df.drop(columns="geometry"),
+        lambda df: df[["code", "value"]],
+        lambda df: df.loc[:, ["code", "value"]],
+    ],
+    ids=["drop_geometry", "getitem", "loc"],
+)
+def test_extended_geodataframe_result_without_geometry_keeps_rows(
+    operation: Callable[[ExtendedGeoDataFrame], pd.DataFrame],
+) -> None:
+    result = operation(_points_with_value())
+
+    assert type(result) is pd.DataFrame
+    assert result.columns.tolist() == ["code", "value"]
+    assert result["code"].tolist() == ["a", "b", "c"]
+
+
+def test_extended_geodataframe_dropna_subset() -> None:
+    result = _points_with_value().dropna(subset=["value"])
+
+    assert isinstance(result, ExtendedGeoDataFrame)
+    assert result["code"].tolist() == ["a", "c"]
+    assert result.geotype is Point
+    assert result.required_columns == ["code"]
+
+
+def test_extended_geodataframe_astype_and_apply() -> None:
+    geoms = _points_with_value()
+
+    assert geoms.astype({"value": "float32"})["value"].dtype == np.float32
+    assert len(geoms.apply(lambda row: row, axis=1)) == 3
+
+
+def test_extended_geodataframe_copy_keeps_crs_and_dtypes() -> None:
+    geoms = _points_with_value()
+    geoms.set_crs("EPSG:28992", inplace=True)
+
+    copied = geoms.copy()
+    copied.required_columns.append("value")
+
+    assert copied.crs == "EPSG:28992"
+    assert copied["value"].dtype == geoms["value"].dtype
+    assert geoms.required_columns == ["code"]
 
 
 def test_clip_hydamo_object() -> None:
