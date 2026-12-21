@@ -627,9 +627,13 @@ class DRTCModel:
             )
         if weir_code is not None:
             structures = self.hydamo.structures
-            # A table without structures has no id column, hence .get("id", []).
-            built_ids = set(structures.rweirs_df.get("id", [])) | set(
-                structures.orifices_df.get("id", [])
+            # StructuresIO.weirs() builds a DAMO weir as a rectangular weir, an orifice,
+            # or, if the weir has a profile, a universal weir. A table without
+            # structures has no id column, hence .get("id", []).
+            built_ids = (
+                set(structures.rweirs_df.get("id", []))
+                | set(structures.uweirs_df.get("id", []))
+                | set(structures.orifices_df.get("id", []))
             )
             if weir_code in built_ids:
                 return "weir", weir_code

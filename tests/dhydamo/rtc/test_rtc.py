@@ -140,12 +140,14 @@ def _setup_rtc_model(
 def test_setup_rtc_model() -> None:
     rtcd = _setup_rtc_model()
     rtcd.write_xml_v1()
-    assert len(rtcd.pid_controllers) == 6
+    # including the PID controller uwr_pid of universal weir S_98635
+    assert len(rtcd.pid_controllers) == 7
+    assert rtcd.pid_controllers["S_98635"]["steering_variable"] == "Crest level (s)"
     assert len(rtcd.time_controllers) == 2
     assert len(rtcd.interval_controllers) == 1
     assert rtcd.cc_ids is not None
     assert len(rtcd.cc_ids) == 2
-    assert len(rtcd.all_controllers) == 9
+    assert len(rtcd.all_controllers) == 10
 
 
 def test_complex_controller_already_present(caplog: pytest.LogCaptureFixture) -> None:
@@ -161,12 +163,12 @@ def test_complex_controller_already_present(caplog: pytest.LogCaptureFixture) ->
     expected_msg = "RtcToolsConfig.xml: Skipped writing Time control for S_96684, complex controller already present"
     assert expected_msg in caplog.messages
 
-    assert len(rtcd.pid_controllers) == 6
+    assert len(rtcd.pid_controllers) == 7  # including uwr_pid of universal weir S_98635
     assert len(rtcd.time_controllers) == 3
     assert len(rtcd.interval_controllers) == 1
     assert rtcd.cc_ids is not None
     assert len(rtcd.cc_ids) == 2
-    assert len(rtcd.all_controllers) == 9
+    assert len(rtcd.all_controllers) == 10
 
 
 def test_complex_controller_multiple_folders() -> None:
@@ -449,12 +451,12 @@ def test_complex_controller_fourtypes(caplog: pytest.LogCaptureFixture) -> None:
     check_msg = "RtcToolsConfig.xml: Skipped writing Time control for S_96840, complex controller already present"
     assert check_msg in caplog.messages
 
-    assert len(rtcd.pid_controllers) == 6
+    assert len(rtcd.pid_controllers) == 7  # including uwr_pid of universal weir S_98635
     assert len(rtcd.time_controllers) == 2
     assert len(rtcd.interval_controllers) == 1
     assert rtcd.cc_ids is not None
     assert len(rtcd.cc_ids) == 6
-    assert len(rtcd.all_controllers) == 8
+    assert len(rtcd.all_controllers) == 9
 
 
 def test_complex_controller_fourtypes_limit(caplog: pytest.LogCaptureFixture) -> None:
@@ -471,12 +473,12 @@ def test_complex_controller_fourtypes_limit(caplog: pytest.LogCaptureFixture) ->
     assert check_msg2 in caplog.messages
     assert check_msg3 in caplog.messages
 
-    assert len(rtcd.pid_controllers) == 6
+    assert len(rtcd.pid_controllers) == 7  # including uwr_pid of universal weir S_98635
     assert len(rtcd.time_controllers) == 2
     assert len(rtcd.interval_controllers) == 1
     assert rtcd.cc_ids is not None
     assert len(rtcd.cc_ids) == 6
-    assert len(rtcd.all_controllers) == 9
+    assert len(rtcd.all_controllers) == 10
 
 
 def test_complex_controller_filters_dimr_items_missing_from_hydamo(
@@ -803,6 +805,21 @@ def test_resolve_management_structure_orifice_without_rweirs(
 
     row = pd.Series({"pompid": pd.NA, "regelmiddelid": "dev-guid"})
     assert drtc._resolve_management_structure(row) == ("weir", "O_1")
+
+
+def test_resolve_management_structure_universal_weir(
+    minimal_drtc: tuple[DRTCModel, HyDAMO],
+) -> None:
+    # a weir with a profile is built as a universal weir, whose crest level RTC can steer
+    drtc, hydamo = minimal_drtc
+    hydamo.management_device = ExtendedDataFrame(
+        data={"globalid": ["dev-guid"], "duikersifonhevelid": [None]}
+    )
+    hydamo.structures.compound_weir_structure_ids["dev-guid"] = "UW_1"
+    hydamo.structures.uweirs_df = pd.DataFrame({"id": ["UW_1"]})
+
+    row = pd.Series({"pompid": pd.NA, "regelmiddelid": "dev-guid"})
+    assert drtc._resolve_management_structure(row) == ("weir", "UW_1")
 
 
 def test_resolve_management_structure_culvert(
