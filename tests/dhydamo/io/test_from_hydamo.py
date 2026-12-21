@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable
+from copy import deepcopy
 from pathlib import Path
 from unittest import mock
 
@@ -132,6 +133,28 @@ def test_extended_geodataframe_copy_keeps_crs_and_dtypes() -> None:
     assert copied.crs == "EPSG:28992"
     assert copied["value"].dtype == geoms["value"].dtype
     assert geoms.required_columns == ["code"]
+
+
+@pytest.mark.parametrize(
+    "make_copy",
+    [lambda df: df.copy(), lambda df: deepcopy(df)],
+    ids=["copy", "deepcopy"],
+)
+def test_extended_geodataframe_copy_before_set_data(
+    make_copy: Callable[[ExtendedGeoDataFrame], ExtendedGeoDataFrame],
+) -> None:
+    geoms = ExtendedGeoDataFrame(geotype=Point, required_columns=["code"])
+
+    copied = make_copy(geoms)
+    copied.set_data(
+        gpd.GeoDataFrame({"code": ["a"]}, geometry=[Point(0, 0)]), index_col="code"
+    )
+
+    assert isinstance(copied, ExtendedGeoDataFrame)
+    assert copied.geotype is Point
+    assert copied.required_columns == ["code"]
+    assert copied.index.tolist() == ["a"]
+    assert geoms.empty
 
 
 def test_clip_hydamo_object() -> None:

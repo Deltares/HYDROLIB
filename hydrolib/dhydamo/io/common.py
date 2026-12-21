@@ -270,7 +270,15 @@ class ExtendedGeoDataFrame(gpd.GeoDataFrame):
     # pandas-stubs marks DataFrame.copy as final; this override keeps the geotype and required columns
     def copy(self, deep: bool = True) -> ExtendedGeoDataFrame:  # type: ignore[misc]
         """Return a copy that keeps the geometry type, the required columns, the CRS and the dtypes."""
-        edf = super().copy(deep=deep)
+        if (self.dtypes == "geometry").any():
+            edf = super().copy(deep=deep)
+        else:
+            # Without a geometry column (before set_data) GeoDataFrame.copy gives a plain DataFrame
+            edf = ExtendedGeoDataFrame(
+                geotype=self.geotype,
+                data=pd.DataFrame(self).copy(deep=deep),
+                columns=self.columns.tolist(),
+            )
         # __finalize__ shares the list with the original; give the copy its own
         edf.required_columns = self.required_columns[:]
         return edf
