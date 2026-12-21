@@ -376,22 +376,7 @@ class DRTCModel:
                 raise ValueError(
                     "`rtc_timeseriesdata` is required when `rtc_onlytimeseries=True`."
                 )
-            for name, data in rtc_timeseriesdata.items():
-                steering_var = None
-                if name in hydamo.structures.rweirs_df.id.to_list():
-                    steering_var = CREST_LEVEL
-                if name in hydamo.structures.orifices_df.id.to_list():
-                    steering_var = GATE_LOWER_EDGE_LEVEL
-                if name in hydamo.structures.pumps_df.id.to_list():
-                    steering_var = CAPACITY
-                if steering_var is None:
-                    raise ValueError(
-                        f"Time series '{name}' cannot be added as a time controller: "
-                        "it is not the id of a (rectangular) weir, orifice or pump."
-                    )
-                self.add_time_controller(
-                    structure_id=str(name), steering_variable=steering_var, data=data
-                )
+            self._add_time_controllers(rtc_timeseriesdata)
             self.check_timeseries(rtc_timeseriesdata)
             self.complex_controllers = None
 
@@ -487,6 +472,46 @@ class DRTCModel:
             return False, "excluded by id_limit_complex_controllers"
 
         return True, None
+
+    def _add_time_controllers(self, timeseries: pd.DataFrame) -> None:
+        """Add a time controller for each structure in the time series.
+
+        Parameters
+        ----------
+        timeseries : pd.DataFrame
+            Time series, with the ids of (rectangular) weirs, orifices and pumps as
+            columns.
+
+        Raises
+        ------
+        ValueError
+            If a column is not the id of a (rectangular) weir, orifice or pump.
+        """
+        # HyDAMO starts each structure table as pd.DataFrame() and adds the columns with
+        # the first structure. A model without orifices therefore has no orifices_df.id,
+        # and .get("id", []) returns no ids instead of raising an AttributeError.
+        structs = self.hydamo.structures
+        # The setting that RTC steers, per structure id. An id in more than one table
+        # gets the steering variable of the last of them.
+        steering_variable_by_id = {
+            **dict.fromkeys(structs.rweirs_df.get("id", []), CREST_LEVEL),
+            **dict.fromkeys(structs.orifices_df.get("id", []), GATE_LOWER_EDGE_LEVEL),
+            **dict.fromkeys(structs.pumps_df.get("id", []), CAPACITY),
+        }
+        # One time controller per column. A column that is not a steerable structure
+        # raises, as a skipped column would leave that structure uncontrolled.
+        for name, data in timeseries.items():
+            steering_variable = steering_variable_by_id.get(name)
+            if steering_variable is None:
+                raise ValueError(
+                    f"Time series '{name}' cannot be added as a time controller: "
+                    "it is not the id of a (rectangular) weir, orifice or pump."
+                )
+            self.add_time_controller(
+                structure_id=str(name),
+                steering_variable=steering_variable,
+                data=data,
+            )
 
     @validate_call(
         config=ConfigDict(arbitrary_types_allowed=True, coerce_numbers_to_str=True)

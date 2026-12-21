@@ -1006,11 +1006,36 @@ def _set_empty_management(hydamo: HyDAMO) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("table", "steering_variable"),
+    [
+        ("rweirs_df", "Crest level (s)"),
+        ("orifices_df", "Gate lower edge level (s)"),
+        ("pumps_df", "Capacity (p)"),
+    ],
+)
+def test_only_timeseries_with_one_structure_type(
+    tmp_path: Path, table: str, steering_variable: str
+) -> None:
+    # the tables of the other structure types are empty, without an id column
+    hydamo = HyDAMO()
+    setattr(hydamo.structures, table, pd.DataFrame({"id": ["S_1"]}))
+    _set_empty_management(hydamo)
+
+    drtc = DRTCModel(
+        hydamo,
+        _only_timeseries_fm(),
+        output_path=tmp_path,
+        rtc_onlytimeseries=True,
+        rtc_timeseriesdata=_timeseries("S_1"),
+    )
+
+    assert drtc.time_controllers["S_1"]["steering_variable"] == steering_variable
+
+
 def test_only_timeseries_unknown_structure(tmp_path: Path) -> None:
     hydamo = HyDAMO()
     hydamo.structures.rweirs_df = pd.DataFrame({"id": ["S_1"]})
-    hydamo.structures.orifices_df = pd.DataFrame({"id": ["O_1"]})
-    hydamo.structures.pumps_df = pd.DataFrame({"id": ["P_1"]})
     _set_empty_management(hydamo)
     fm = _only_timeseries_fm()
     timeseries = _timeseries("XYZ")
