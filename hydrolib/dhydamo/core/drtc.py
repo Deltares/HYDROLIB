@@ -254,9 +254,9 @@ class DRTCModel:
             Build the RTC control from ``rtc_timeseriesdata`` only;
             ``complex_controllers_folder`` is then ignored. Defaults to False.
         rtc_timeseriesdata : pd.DataFrame, optional
-            Time series used with ``rtc_onlytimeseries``, with the ids of (rectangular)
-            weirs, orifices and pumps as columns; another column raises a ValueError.
-            Defaults to None.
+            Time series used with ``rtc_onlytimeseries``, with the ids of (rectangular
+            and universal) weirs, orifices, pumps and culverts as columns; another
+            column raises a ValueError. Defaults to None.
         complex_controllers_folder : list[Path or str], Path or str, optional
             Folder(s) with custom RTC XML files to import, without
             ``rtc_onlytimeseries``. Defaults to None.
@@ -479,13 +479,13 @@ class DRTCModel:
         Parameters
         ----------
         timeseries : pd.DataFrame
-            Time series, with the ids of (rectangular) weirs, orifices and pumps as
-            columns.
+            Time series, with the ids of (rectangular and universal) weirs, orifices,
+            pumps and culverts as columns.
 
         Raises
         ------
         ValueError
-            If a column is not the id of a (rectangular) weir, orifice or pump.
+            If a column is not the id of a weir, orifice, pump or culvert.
         """
         # HyDAMO starts each structure table as pd.DataFrame() and adds the columns with
         # the first structure. A model without orifices therefore has no orifices_df.id,
@@ -495,8 +495,10 @@ class DRTCModel:
         # gets the steering variable of the last of them.
         steering_variable_by_id = {
             **dict.fromkeys(structs.rweirs_df.get("id", []), CREST_LEVEL),
+            **dict.fromkeys(structs.uweirs_df.get("id", []), CREST_LEVEL),
             **dict.fromkeys(structs.orifices_df.get("id", []), GATE_LOWER_EDGE_LEVEL),
             **dict.fromkeys(structs.pumps_df.get("id", []), CAPACITY),
+            **dict.fromkeys(structs.culverts_df.get("id", []), VALVE_OPENING),
         }
         # One time controller per column. A column that is not a steerable structure
         # raises, as a skipped column would leave that structure uncontrolled.
@@ -505,7 +507,7 @@ class DRTCModel:
             if steering_variable is None:
                 raise ValueError(
                     f"Time series '{name}' cannot be added as a time controller: "
-                    "it is not the id of a (rectangular) weir, orifice or pump."
+                    "it is not the id of a weir, orifice, pump or culvert."
                 )
             self.add_time_controller(
                 structure_id=str(name),

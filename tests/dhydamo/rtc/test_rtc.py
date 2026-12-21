@@ -1010,8 +1010,10 @@ def _set_empty_management(hydamo: HyDAMO) -> None:
     ("table", "steering_variable"),
     [
         ("rweirs_df", "Crest level (s)"),
+        ("uweirs_df", "Crest level (s)"),
         ("orifices_df", "Gate lower edge level (s)"),
         ("pumps_df", "Capacity (p)"),
+        ("culverts_df", "Valve opening (s)"),
     ],
 )
 def test_only_timeseries_with_one_structure_type(
