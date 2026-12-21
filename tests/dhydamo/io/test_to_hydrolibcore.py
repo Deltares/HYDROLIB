@@ -77,6 +77,15 @@ def setup_model(
             snap_distance=10.0,
         )
 
+        # the observation points of the Sturing uwr_pid and cul_pid, 25 m upstream of
+        # universal weir S_98635 and culvert D_20800
+        hydamo.observationpoints.add_points(
+            [Point(200245, 394792), Point(201154, 396191)],
+            ["Obs_UWR", "Obs_D_20800"],
+            locationTypes=["1d", "1d"],
+            snap_distance=10.0,
+        )
+
         hydamo.structures.add_orifice(
             id="orifice_test",
             branchid="W_242213_0",

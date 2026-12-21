@@ -4,6 +4,7 @@ import logging
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pytest
@@ -64,6 +65,16 @@ def _add_default_simple_control(
             "kd": 0.0,
             "maxspeed": 0.00033,
         }
+        # These weirs observe the water level upstream. Too high a level gives a
+        # negative error, and they must lower their crest, so their gains are
+        # positive, unlike the global ones.
+        for structure_id in ("BV_152054", "S_98635"):
+            pid_settings[structure_id] = {
+                "ki": 0.05,
+                "kp": 0.03,
+                "kd": 0.0,
+                "maxspeed": 0.00033,
+            }
 
         drtcmodel.from_hydamo(pid_settings=pid_settings, timeseries=timeseries)
 
@@ -137,15 +148,45 @@ def _setup_rtc_model(
     return drtcmodel
 
 
-def test_setup_rtc_model() -> None:
+def test_setup_rtc_model(caplog: pytest.LogCaptureFixture) -> None:
     rtcd = _setup_rtc_model()
-    rtcd.write_xml_v1()
-    assert len(rtcd.pid_controllers) == 6
+    with caplog.at_level(logging.WARNING, logger="hydrolib.dhydamo.core.drtc"):
+        rtcd.write_xml_v1()
+    # every PID and interval controller has its observation point in the model
+    assert not [m for m in caplog.messages if "hydamo.observationpoints" in m]
+    # including the PID controller uwr_pid of universal weir S_98635
+    assert len(rtcd.pid_controllers) == 7
+    assert rtcd.pid_controllers["S_98635"]["steering_variable"] == "Crest level (s)"
     assert len(rtcd.time_controllers) == 2
     assert len(rtcd.interval_controllers) == 1
     assert rtcd.cc_ids is not None
     assert len(rtcd.cc_ids) == 2
-    assert len(rtcd.all_controllers) == 9
+    assert len(rtcd.all_controllers) == 10
+
+
+def test_setup_rtc_model_pid_gains_steer_towards_setpoint() -> None:
+    # D-RTC's error is the setpoint minus the water level, so it is negative when the
+    # water is too high. A weir then lowers its crest to drain an upstream observation
+    # point (positive gains) and raises it to hold back water from a downstream one
+    # (negative gains). An orifice or culvert then opens (negative gains).
+    expected_sign = {
+        "BV_152054": 1,  # weir, observation point upstream
+        "S_98635": 1,  # universal weir, upstream
+        "S_96544": 1,  # weir, upstream
+        "S_98740_3": -1,  # weir, 9 branches downstream
+        "S_98740_4": -1,  # weir, 9 branches downstream
+        "S_97470": -1,  # orifice, upstream
+        "D_20800": -1,  # culvert, upstream
+    }
+    rtcd = _setup_rtc_model()
+    # a new controller needs its own entry, so its sign is checked as well
+    assert set(rtcd.pid_controllers) == set(expected_sign)
+    wrong = []
+    for structure_id, pid in rtcd.pid_controllers.items():
+        for gain in ("ki", "kp", "kd"):
+            if expected_sign[structure_id] * pid[gain] < 0:
+                wrong.append(f"{structure_id} {gain}={pid[gain]}")
+    assert not wrong
 
 
 def test_complex_controller_already_present(caplog: pytest.LogCaptureFixture) -> None:
@@ -161,12 +202,12 @@ def test_complex_controller_already_present(caplog: pytest.LogCaptureFixture) ->
     expected_msg = "RtcToolsConfig.xml: Skipped writing Time control for S_96684, complex controller already present"
     assert expected_msg in caplog.messages
 
-    assert len(rtcd.pid_controllers) == 6
+    assert len(rtcd.pid_controllers) == 7  # including uwr_pid of universal weir S_98635
     assert len(rtcd.time_controllers) == 3
     assert len(rtcd.interval_controllers) == 1
     assert rtcd.cc_ids is not None
     assert len(rtcd.cc_ids) == 2
-    assert len(rtcd.all_controllers) == 9
+    assert len(rtcd.all_controllers) == 10
 
 
 def test_complex_controller_multiple_folders() -> None:
@@ -449,12 +490,12 @@ def test_complex_controller_fourtypes(caplog: pytest.LogCaptureFixture) -> None:
     check_msg = "RtcToolsConfig.xml: Skipped writing Time control for S_96840, complex controller already present"
     assert check_msg in caplog.messages
 
-    assert len(rtcd.pid_controllers) == 6
+    assert len(rtcd.pid_controllers) == 7  # including uwr_pid of universal weir S_98635
     assert len(rtcd.time_controllers) == 2
     assert len(rtcd.interval_controllers) == 1
     assert rtcd.cc_ids is not None
     assert len(rtcd.cc_ids) == 6
-    assert len(rtcd.all_controllers) == 8
+    assert len(rtcd.all_controllers) == 9
 
 
 def test_complex_controller_fourtypes_limit(caplog: pytest.LogCaptureFixture) -> None:
@@ -471,12 +512,12 @@ def test_complex_controller_fourtypes_limit(caplog: pytest.LogCaptureFixture) ->
     assert check_msg2 in caplog.messages
     assert check_msg3 in caplog.messages
 
-    assert len(rtcd.pid_controllers) == 6
+    assert len(rtcd.pid_controllers) == 7  # including uwr_pid of universal weir S_98635
     assert len(rtcd.time_controllers) == 2
     assert len(rtcd.interval_controllers) == 1
     assert rtcd.cc_ids is not None
     assert len(rtcd.cc_ids) == 6
-    assert len(rtcd.all_controllers) == 9
+    assert len(rtcd.all_controllers) == 10
 
 
 def test_complex_controller_filters_dimr_items_missing_from_hydamo(
@@ -790,6 +831,36 @@ def test_resolve_management_structure_device_not_found_returns_none(
     assert "does-not-exist-guid" in caplog.text
 
 
+def test_resolve_management_structure_orifice_without_rweirs(
+    minimal_drtc: tuple[DRTCModel, HyDAMO],
+) -> None:
+    # rweirs_df is empty, without an id column
+    drtc, hydamo = minimal_drtc
+    hydamo.management_device = ExtendedDataFrame(
+        data={"globalid": ["dev-guid"], "duikersifonhevelid": [None]}
+    )
+    hydamo.structures.compound_weir_structure_ids["dev-guid"] = "O_1"
+    hydamo.structures.orifices_df = pd.DataFrame({"id": ["O_1"]})
+
+    row = pd.Series({"pompid": pd.NA, "regelmiddelid": "dev-guid"})
+    assert drtc._resolve_management_structure(row) == ("weir", "O_1")
+
+
+def test_resolve_management_structure_universal_weir(
+    minimal_drtc: tuple[DRTCModel, HyDAMO],
+) -> None:
+    # a weir with a profile is built as a universal weir, whose crest level RTC can steer
+    drtc, hydamo = minimal_drtc
+    hydamo.management_device = ExtendedDataFrame(
+        data={"globalid": ["dev-guid"], "duikersifonhevelid": [None]}
+    )
+    hydamo.structures.compound_weir_structure_ids["dev-guid"] = "UW_1"
+    hydamo.structures.uweirs_df = pd.DataFrame({"id": ["UW_1"]})
+
+    row = pd.Series({"pompid": pd.NA, "regelmiddelid": "dev-guid"})
+    assert drtc._resolve_management_structure(row) == ("weir", "UW_1")
+
+
 def test_resolve_management_structure_culvert(
     minimal_drtc: tuple[DRTCModel, HyDAMO],
 ) -> None:
@@ -950,6 +1021,41 @@ def test_pid_controller_with_setpoint_series(
     assert "<setpointSeries>[SP]Control group S_TEST/PID Rule</setpointSeries>" in tools
 
 
+def test_write_warns_for_missing_observation_point(
+    minimal_drtc: tuple[DRTCModel, HyDAMO], caplog: pytest.LogCaptureFixture
+) -> None:
+    drtc, hydamo = minimal_drtc
+    hydamo.observationpoints.observation_points = gpd.GeoDataFrame(
+        {"name": ["Obs_PRESENT"]}
+    )
+    drtc.add_pid_controller(
+        structure_id="S_TEST",
+        steering_variable="Crest level (s)",
+        target_variable="Water level (op)",
+        setpoint=13.0,
+        observation_location="Obs_MISSING",
+        lower_bound=12.0,
+        upper_bound=15.0,
+    )
+    drtc.add_interval_controller(
+        structure_id="O_TEST",
+        steering_variable="Gate lower edge level (s)",
+        target_variable="Discharge (op)",
+        setpoint=1.0,
+        observation_location="Obs_PRESENT",
+        setting_below=12.8,
+        setting_above=13.4,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="hydrolib.dhydamo.core.drtc"):
+        drtc.write_xml_v1()
+
+    missing = [message for message in caplog.messages if "Obs_MISSING" in message]
+    assert len(missing) == 1
+    assert "S_TEST" in missing[0]
+    assert not any("Obs_PRESENT" in message for message in caplog.messages)
+
+
 def test_interval_controller_with_string_setpoint(
     minimal_drtc: tuple[DRTCModel, HyDAMO],
 ) -> None:
@@ -983,6 +1089,90 @@ def test_only_timeseries_without_data(tmp_path: Path) -> None:
     fm.time.tstop = 3600
     with pytest.raises(ValueError, match="`rtc_timeseriesdata` is required"):
         DRTCModel(HyDAMO(), fm, output_path=tmp_path, rtc_onlytimeseries=True)
+
+
+def _only_timeseries_fm() -> FMModel:
+    fm = FMModel()
+    fm.time.refdate = 20200101
+    fm.time.tstop = 86400
+    return fm
+
+
+def _timeseries(structure_id: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        {structure_id: [27.0, 27.2]},
+        index=pd.date_range("2020-01-01", periods=2, freq="D"),
+    )
+
+
+def _set_empty_management(hydamo: HyDAMO) -> None:
+    hydamo.management.set_data(
+        pd.DataFrame(columns=["code", "globalid", "regelmiddelid", "pompid"]),
+        index_col=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("table", "steering_variable"),
+    [
+        ("rweirs_df", "Crest level (s)"),
+        ("uweirs_df", "Crest level (s)"),
+        ("orifices_df", "Gate lower edge level (s)"),
+        ("pumps_df", "Capacity (p)"),
+        ("culverts_df", "Valve opening (s)"),
+    ],
+)
+def test_only_timeseries_with_one_structure_type(
+    tmp_path: Path, table: str, steering_variable: str
+) -> None:
+    # the tables of the other structure types are empty, without an id column
+    hydamo = HyDAMO()
+    setattr(hydamo.structures, table, pd.DataFrame({"id": ["S_1"]}))
+    _set_empty_management(hydamo)
+
+    drtc = DRTCModel(
+        hydamo,
+        _only_timeseries_fm(),
+        output_path=tmp_path,
+        rtc_onlytimeseries=True,
+        rtc_timeseriesdata=_timeseries("S_1"),
+    )
+
+    assert drtc.time_controllers["S_1"]["steering_variable"] == steering_variable
+
+
+def test_only_timeseries_without_management(tmp_path: Path) -> None:
+    hydamo = HyDAMO()
+    hydamo.structures.rweirs_df = pd.DataFrame({"id": ["S_1"]})
+    hydamo.structures.orifices_df = pd.DataFrame({"id": ["O_1"]})
+    hydamo.structures.pumps_df = pd.DataFrame({"id": ["P_1"]})
+
+    drtc = DRTCModel(
+        hydamo,
+        _only_timeseries_fm(),
+        output_path=tmp_path,
+        rtc_onlytimeseries=True,
+        rtc_timeseriesdata=_timeseries("S_1"),
+    )
+
+    assert list(drtc.time_controllers) == ["S_1"]
+
+
+def test_only_timeseries_unknown_structure(tmp_path: Path) -> None:
+    hydamo = HyDAMO()
+    hydamo.structures.rweirs_df = pd.DataFrame({"id": ["S_1"]})
+    _set_empty_management(hydamo)
+    fm = _only_timeseries_fm()
+    timeseries = _timeseries("XYZ")
+
+    with pytest.raises(ValueError, match="'XYZ'"):
+        DRTCModel(
+            hydamo,
+            fm,
+            output_path=tmp_path,
+            rtc_onlytimeseries=True,
+            rtc_timeseriesdata=timeseries,
+        )
 
 
 def test_state_from_file_missing(

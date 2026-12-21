@@ -254,8 +254,9 @@ class DRTCModel:
             Build the RTC control from ``rtc_timeseriesdata`` only;
             ``complex_controllers_folder`` is then ignored. Defaults to False.
         rtc_timeseriesdata : pd.DataFrame, optional
-            Time series used with ``rtc_onlytimeseries``, with the structure ids as
-            columns. Defaults to None.
+            Time series used with ``rtc_onlytimeseries``, with the ids of (rectangular
+            and universal) weirs, orifices, pumps and culverts as columns; another
+            column raises a ValueError. Defaults to None.
         complex_controllers_folder : list[Path or str], Path or str, optional
             Folder(s) with custom RTC XML files to import, without
             ``rtc_onlytimeseries``. Defaults to None.
@@ -375,16 +376,7 @@ class DRTCModel:
                 raise ValueError(
                     "`rtc_timeseriesdata` is required when `rtc_onlytimeseries=True`."
                 )
-            for name, data in rtc_timeseriesdata.items():
-                if name in hydamo.structures.rweirs_df.id.to_list():
-                    steering_var = CREST_LEVEL
-                if name in hydamo.structures.orifices_df.id.to_list():
-                    steering_var = GATE_LOWER_EDGE_LEVEL
-                if name in hydamo.structures.pumps_df.id.to_list():
-                    steering_var = CAPACITY
-                self.add_time_controller(
-                    structure_id=str(name), steering_variable=steering_var, data=data
-                )
+            self._add_time_controllers(rtc_timeseriesdata)
             self.check_timeseries(rtc_timeseriesdata)
             self.complex_controllers = None
 
@@ -481,6 +473,48 @@ class DRTCModel:
 
         return True, None
 
+    def _add_time_controllers(self, timeseries: pd.DataFrame) -> None:
+        """Add a time controller for each structure in the time series.
+
+        Parameters
+        ----------
+        timeseries : pd.DataFrame
+            Time series, with the ids of (rectangular and universal) weirs, orifices,
+            pumps and culverts as columns.
+
+        Raises
+        ------
+        ValueError
+            If a column is not the id of a weir, orifice, pump or culvert.
+        """
+        # HyDAMO starts each structure table as pd.DataFrame() and adds the columns with
+        # the first structure. A model without orifices therefore has no orifices_df.id,
+        # and .get("id", []) returns no ids instead of raising an AttributeError.
+        structs = self.hydamo.structures
+        # The setting that RTC steers, per structure id. An id in more than one table
+        # gets the steering variable of the last of them.
+        steering_variable_by_id = {
+            **dict.fromkeys(structs.rweirs_df.get("id", []), CREST_LEVEL),
+            **dict.fromkeys(structs.uweirs_df.get("id", []), CREST_LEVEL),
+            **dict.fromkeys(structs.orifices_df.get("id", []), GATE_LOWER_EDGE_LEVEL),
+            **dict.fromkeys(structs.pumps_df.get("id", []), CAPACITY),
+            **dict.fromkeys(structs.culverts_df.get("id", []), VALVE_OPENING),
+        }
+        # One time controller per column. A column that is not a steerable structure
+        # raises, as a skipped column would leave that structure uncontrolled.
+        for name, data in timeseries.items():
+            steering_variable = steering_variable_by_id.get(name)
+            if steering_variable is None:
+                raise ValueError(
+                    f"Time series '{name}' cannot be added as a time controller: "
+                    "it is not the id of a weir, orifice, pump or culvert."
+                )
+            self.add_time_controller(
+                structure_id=str(name),
+                steering_variable=steering_variable,
+                data=data,
+            )
+
     @validate_call(
         config=ConfigDict(arbitrary_types_allowed=True, coerce_numbers_to_str=True)
     )
@@ -493,6 +527,9 @@ class DRTCModel:
             Time series, with the structure ids as columns.
         """
         all_management = self.hydamo.management
+        # Without a management layer there are no controllers to warn about
+        if all_management.empty:
+            return
         # The resolver raises for rows referencing neither a pump nor a management device.
         hydamo_controllers = all_management[
             all_management[DamoRelations.MANAGEMENT_PUMP.foreign_key].notna()
@@ -589,10 +626,16 @@ class DRTCModel:
                 management_device_id
             )
         if weir_code is not None:
-            if weir_code in list(self.hydamo.structures.rweirs_df.id) or (
-                not self.hydamo.structures.orifices_df.empty
-                and weir_code in list(self.hydamo.structures.orifices_df.id)
-            ):
+            structures = self.hydamo.structures
+            # StructuresIO.weirs() builds a DAMO weir as a rectangular weir, an orifice,
+            # or, if the weir has a profile, a universal weir. A table without
+            # structures has no id column, hence .get("id", []).
+            built_ids = (
+                set(structures.rweirs_df.get("id", []))
+                | set(structures.uweirs_df.get("id", []))
+                | set(structures.orifices_df.get("id", []))
+            )
+            if weir_code in built_ids:
                 return "weir", weir_code
             # Resolved a HyDAMO/structure-build reference, but the D-FlowFM
             # structures haven't been built (yet), or building it was skipped
@@ -1430,7 +1473,8 @@ class DRTCModel:
         ----------
         pid_settings : dict, optional
             ``ki``, ``kp``, ``kd`` and ``maxspeed`` of the PID controllers, per structure
-            id and under ``"global"``. Defaults to None.
+            id and under ``"global"``. The sign of the gains differs per structure, see
+            ``add_pid_controller``. Defaults to None.
         interval_settings : dict, optional
             ``deadband`` and ``maxspeed`` of the interval controllers, per structure id
             and under ``"global"``. Defaults to None.
@@ -1632,7 +1676,9 @@ class DRTCModel:
         observation_location : str
             Id of the observation point.
         ki, kp, kd : float, optional
-            Gain factors. Default to 0.001, 0.0 and 0.0.
+            Gain factors. Default to 0.001, 0.0 and 0.0. D-RTC's error is the setpoint
+            minus the observed value, so a weir needs positive gains to control the
+            water level upstream and an orifice negative; downstream flips the sign.
         max_speed : float, optional
             Maximum speed of change of the setting. Defaults to 0.00033.
         interpolation_option : str, optional
@@ -1922,11 +1968,42 @@ class DRTCModel:
 
     def write_xml_v1(self) -> None:
         """Write all RTC XML files."""
+        self._warn_missing_observation_points()
         self.write_runtimeconfig()
         self.write_toolsconfig()
         self.write_timeseries_import()
         self.write_dataconfig()
         self.write_state_import()
+
+    def _warn_missing_observation_points(self) -> None:
+        """Warn for each PID or interval controller whose observation point is not in the model.
+
+        DIMR does not report such a point: D-Flow FM passes RTC the missing value
+        -999000 instead of the computed value, and the controller steers on it.
+        """
+        # The observation points of the D-Flow FM model are converted from this table.
+        # Without points it has no name column, hence .get("name", []).
+        obsnames = set(self.hydamo.observationpoints.observation_points.get("name", []))
+
+        # Only PID and interval controllers read an observation point; time
+        # controllers follow their time series. Entries are
+        # (controller type, structure id, observation point).
+        inputs: list[tuple[str, str, str]] = []
+        for structure_id, pid in self.pid_controllers.items():
+            inputs.append(("PID", structure_id, pid["observation_point"]))
+        for structure_id, interval in self.interval_controllers.items():
+            inputs.append(("Interval", structure_id, interval["observation_point"]))
+
+        # One warning per controller, so each affected structure is named
+        for controller_type, structure_id, observation_point in inputs:
+            if observation_point not in obsnames:
+                logger.warning(
+                    "%s controller for %s uses observation point %s, which is not in "
+                    "hydamo.observationpoints, so it gets no input from D-Flow FM.",
+                    controller_type,
+                    structure_id,
+                    observation_point,
+                )
 
     def write_runtimeconfig(self) -> None:
         """Write rtcRuntimeConfig.xml, from the template, with the model period and time step."""
