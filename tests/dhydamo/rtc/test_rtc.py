@@ -790,6 +790,21 @@ def test_resolve_management_structure_device_not_found_returns_none(
     assert "does-not-exist-guid" in caplog.text
 
 
+def test_resolve_management_structure_orifice_without_rweirs(
+    minimal_drtc: tuple[DRTCModel, HyDAMO],
+) -> None:
+    # rweirs_df is empty, without an id column
+    drtc, hydamo = minimal_drtc
+    hydamo.management_device = ExtendedDataFrame(
+        data={"globalid": ["dev-guid"], "duikersifonhevelid": [None]}
+    )
+    hydamo.structures.compound_weir_structure_ids["dev-guid"] = "O_1"
+    hydamo.structures.orifices_df = pd.DataFrame({"id": ["O_1"]})
+
+    row = pd.Series({"pompid": pd.NA, "regelmiddelid": "dev-guid"})
+    assert drtc._resolve_management_structure(row) == ("weir", "O_1")
+
+
 def test_resolve_management_structure_culvert(
     minimal_drtc: tuple[DRTCModel, HyDAMO],
 ) -> None:

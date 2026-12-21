@@ -626,10 +626,12 @@ class DRTCModel:
                 management_device_id
             )
         if weir_code is not None:
-            if weir_code in list(self.hydamo.structures.rweirs_df.id) or (
-                not self.hydamo.structures.orifices_df.empty
-                and weir_code in list(self.hydamo.structures.orifices_df.id)
-            ):
+            structures = self.hydamo.structures
+            # A table without structures has no id column, hence .get("id", []).
+            built_ids = set(structures.rweirs_df.get("id", [])) | set(
+                structures.orifices_df.get("id", [])
+            )
+            if weir_code in built_ids:
                 return "weir", weir_code
             # Resolved a HyDAMO/structure-build reference, but the D-FlowFM
             # structures haven't been built (yet), or building it was skipped
