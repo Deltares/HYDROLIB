@@ -1035,6 +1035,23 @@ def test_only_timeseries_with_one_structure_type(
     assert drtc.time_controllers["S_1"]["steering_variable"] == steering_variable
 
 
+def test_only_timeseries_without_management(tmp_path: Path) -> None:
+    hydamo = HyDAMO()
+    hydamo.structures.rweirs_df = pd.DataFrame({"id": ["S_1"]})
+    hydamo.structures.orifices_df = pd.DataFrame({"id": ["O_1"]})
+    hydamo.structures.pumps_df = pd.DataFrame({"id": ["P_1"]})
+
+    drtc = DRTCModel(
+        hydamo,
+        _only_timeseries_fm(),
+        output_path=tmp_path,
+        rtc_onlytimeseries=True,
+        rtc_timeseriesdata=_timeseries("S_1"),
+    )
+
+    assert list(drtc.time_controllers) == ["S_1"]
+
+
 def test_only_timeseries_unknown_structure(tmp_path: Path) -> None:
     hydamo = HyDAMO()
     hydamo.structures.rweirs_df = pd.DataFrame({"id": ["S_1"]})

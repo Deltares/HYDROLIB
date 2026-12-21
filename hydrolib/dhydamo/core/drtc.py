@@ -527,6 +527,9 @@ class DRTCModel:
             Time series, with the structure ids as columns.
         """
         all_management = self.hydamo.management
+        # Without a management layer there are no controllers to warn about
+        if all_management.empty:
+            return
         # The resolver raises for rows referencing neither a pump nor a management device.
         hydamo_controllers = all_management[
             all_management[DamoRelations.MANAGEMENT_PUMP.foreign_key].notna()
